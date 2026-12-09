@@ -151,7 +151,7 @@ export function MySos() {
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2">
         <p className="flex items-center gap-2 font-semibold" data-testid="my-sos-status"><AlertTriangle className="h-4 w-4" />
           {ack ? `Help is coming – ${s.acknowledged_by} acknowledged your SOS` : "SOS active – waiting for the team to acknowledge"}</p>
-        <span className="text-xs opacity-85">Sent {sent} · {s.lat != null ? "Location shared" : "No location shared yet"}{s.email_status === "failed" ? " · email failed, in-app alert sent" : ""}</span>
+        <span className="text-xs opacity-85">Sent {sent} · {s.lat != null ? "Location shared" : "No location shared yet"} · {{ pending: "email sending…", sent: "email sent", failed: "email failed, in-app alert sent", none: "in-app alert only" }[s.email_status] || ""}</span>
         {offline && <span className="rounded bg-black/30 px-2 py-0.5 text-xs font-semibold" data-testid="my-sos-offline">Connection lost – status may be out of date</span>}
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="secondary" onClick={share} disabled={busy} data-testid="my-sos-share-location"><MapPin className="mr-1 h-4 w-4" />{s.lat != null ? "Update location" : "Share location"}</Button>

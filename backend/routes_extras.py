@@ -21,6 +21,7 @@ from storage import APP_NAME, get_object, put_object
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
 P = {"_id": 0}
+_bg: set = set()
 
 # ---------- zone detection ----------
 CENTROIDS = {"Assam": (26.2, 92.9), "Arunachal Pradesh": (28.2, 94.7), "Manipur": (24.7, 93.9), "Meghalaya": (25.5, 91.4),
@@ -227,10 +228,10 @@ async def alert_staff(s: dict, user: dict, text: str) -> dict:
         await db.notifications.insert_many(notes)
     status = "none"
     if emails:
-        try:
-            status = await asyncio.wait_for(asyncio.shield(asyncio.create_task(email_sos(s, emails))), timeout=15)
-        except asyncio.TimeoutError:
-            status = "pending"
+        task = asyncio.create_task(email_sos(s, emails))
+        _bg.add(task)
+        task.add_done_callback(_bg.discard)
+        status = "pending"
     return {"notified": len(notes), "emailed": len(emails), "email_status": status}
 
 
@@ -496,7 +497,7 @@ async def anonymize(uid: str, actor: dict):
     if "super_admin" in (u.get("roles") or []):
         raise HTTPException(400, "A super admin account cannot be deleted")
     today = now().date().isoformat()
-    past = [e["id"] for e in await db.events.find({"$or": [{"end_date": {"$lt": today}}, {"status": {"$in": ["completed", "archived"]}}]}, {"_id": 0, "id": 1}).to_list(500)]
+    past = [e["id"] for e in await db.events.find({"$or": [{"end_date": {"$gt": "", "$lt": today}}, {"status": {"$in": ["completed", "archived"]}}]}, {"_id": 0, "id": 1}).to_list(500)]
     if await db.registrations.find_one({"rider_id": uid, "status": {"$in": OPEN_REG}, "event_id": {"$nin": past}}):
         raise HTTPException(400, "This rider has an active NERM registration. Cancel or transfer it before deleting the account.")
     await db.users.replace_one({"id": uid}, {

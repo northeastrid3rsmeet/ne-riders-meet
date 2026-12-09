@@ -12,12 +12,17 @@ logger = logging.getLogger(__name__)
 EMAIL_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
 EMAIL_FROM_NAME = "North East Riders Meet"
 BILLING_CODES = ("insufficient_credits", "integration_disabled", "daily_limit_reached")
-TEST_DOMAINS = ("example.com", "example.org", "example.net", ".invalid", ".test")
+TEST_DOMAINS = ("example.com", "example.org", "example.net")
+
+
+def _is_test(addr: str) -> bool:
+    d = addr.lower().rsplit("@", 1)[-1]
+    return d in TEST_DOMAINS or any(d.endswith("." + t) for t in TEST_DOMAINS) or d.endswith((".invalid", ".test"))
 
 
 async def send_email(*, to: list[str], subject: str, html: str, idempotency_key: str | None = None) -> str:
     _assert_safe_email(subject, html)
-    to = [a for a in to if not a.lower().rsplit("@", 1)[-1].endswith(TEST_DOMAINS)]
+    to = [a for a in to if not _is_test(a)]
     if not to:
         return None
     s = await db.settings.find_one({"id": "site"}, {"_id": 0, "email_from_name": 1, "email_reply_to": 1}) or {}

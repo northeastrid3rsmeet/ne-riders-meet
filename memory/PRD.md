@@ -43,4 +43,10 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Fixes: stale role scopes require the role, transfer rollback of registration on failure, indexes awaited at startup, missing editions re-seeded by year, stale Acknowledge can't reopen a resolved SOS, failed reset email doesn't block retry.
 - Backlog (testing iteration 4): full transfer rollback (booking/notifications), atomic quota, ride edit, SEO tags for link previews (needs server-side HTML), finance/auditor+moderator dashboard scope, reset-code attempt race, accessible CAPTCHA, profile deletion, SOS banner offline warning & cleared on sign-out, video publish only on save, host block when no logo, zone API auth & online count tweaks.
 
+## 2026-12-09 (round 4–5)
+- Fixed "worth a look" list: full transfer rollback + revoked booking view for former holder, quota recount after writes, ride edit (PUT /api/rides/{id}), /api/share page with OG tags, scoped dashboard for moderators with finance/auditor roles, atomic reset-code attempts, SOS banner (offline warning, user switch, sent time, resolved state), text CAPTCHA option (?mode=text), account deletion (rider + super admin, anonymizes), video goes live only on save, host name without logo, deleted editions stay deleted, zone card refresh/picker/visitor counts.
+- Emails (SOS + password reset) now sent through the connected NERM Gmail (northeastridersmeet@gmail.com) via Gmail connector (backend/gmail_sender.py, GMAIL_CONNECTION_ID); platform sender is a backup; example.com/.test/.invalid addresses are skipped. SOS responds instantly; email status shown in banner.
+- Backlog (iteration 6): bounce tracking, deeper anonymization (tickets/transfers/bookings names), deletion ordering, processing-transfer uniqueness, backup-sender status/duplicate on timeout, reset enumeration during outage, concurrent SOS email status ordering.
+
+
 
