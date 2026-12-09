@@ -14,7 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 const SITE = [["site_name", "Site name"], ["tagline", "Tagline"], ["hero_title", "Hero title"], ["announcement", "Announcement bar (empty = hidden)"],
   ["hero_subtitle", "Hero subtitle", "textarea"], ["about_title", "About section title"], ["footer_text", "Footer text"], ["about_text", "About text", "textarea"],
   ["contact_email", "Contact email"], ["contact_phone", "Contact phone"], ["whatsapp", "WhatsApp number"], ["facebook", "Facebook URL"],
-  ["instagram", "Instagram URL"], ["youtube", "YouTube URL"], ["privacy_notice", "Default privacy notice", "textarea"]];
+  ["instagram", "Instagram URL"], ["youtube", "YouTube URL"], ["privacy_notice", "Default privacy notice", "textarea"],
+  ["stats_text", "Home page numbers (one per line: value | label)", "textarea"], ["timeline_title", "Home page editions title"]];
 
 function UrlUpload({ label, value, onChange, testId }) {
   const pick = async (e) => {

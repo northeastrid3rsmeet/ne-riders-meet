@@ -376,6 +376,8 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
         raise HTTPException(400, "Registration for this event is not open")
     if not (body.rules_accepted and body.privacy_accepted):
         raise HTTPException(400, "Please accept the event rules and privacy notice")
+    if user.get("club_status") != "verified" and not has_role(user, "registration_admin"):
+        raise HTTPException(400, "Only approved club members can make bookings. Send a join request to your club first.")
     limit = int(ev.get("club_booking_max") or 60) if body.booking_type == "club" else int(ev.get("max_riders_per_booking") or 5)
     if len(body.items) > limit:
         raise HTTPException(400, f"A booking can hold at most {limit} riders")

@@ -43,7 +43,7 @@ function JoinButton({ club, done }) {
   const { user, refresh } = useAuth();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
-  if (user?.club_id === club.id) return <StatusPill status={user.club_status} testId={`my-club-status-${club.id}`} />;
+  if (user?.club_id === club.id && ["pending", "verified"].includes(user.club_status)) return <StatusPill status={user.club_status} testId={`my-club-status-${club.id}`} />;
   return (
     <>
       <Button size="sm" onClick={(e) => { e.preventDefault(); user ? setOpen(true) : nav("/login"); }} data-testid={`join-club-${club.id}`}>Request to join</Button>

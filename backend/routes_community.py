@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api")
 P = {"_id": 0}
 RIDER_PUBLIC = {"_id": 0, "id": 1, "name": 1, "rider_code": 1, "photo_path": 1, "club_id": 1, "last_seen_at": 1, "club_status": 1}
 ONLINE_MIN = 5
+OPEN_REG = ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED"]
 
 
 def online_since():
@@ -46,7 +47,7 @@ async def join_club(cid: str, body: JoinIn, user=Depends(current_user)):
     if not c:
         raise HTTPException(404, "Club not found")
     if user.get("club_status") == "verified" and user.get("club_id") != cid:
-        if await db.registrations.find_one({"rider_id": user["id"], "status": {"$in": ACTIVE_REG}}):
+        if await db.registrations.find_one({"rider_id": user["id"], "status": {"$in": OPEN_REG}}):
             raise HTTPException(400, "You have an active NERM registration with your current club. Leave after the event or ask the NERM team.")
     if user.get("club_id") == cid and user.get("club_status") in ("pending", "verified"):
         raise HTTPException(400, "You have already requested to join / are a member of this club")
@@ -58,7 +59,7 @@ async def join_club(cid: str, body: JoinIn, user=Depends(current_user)):
 
 @router.post("/me/club/leave")
 async def leave_club(user=Depends(current_user)):
-    if await db.registrations.find_one({"rider_id": user["id"], "status": {"$in": ACTIVE_REG}}):
+    if await db.registrations.find_one({"rider_id": user["id"], "status": {"$in": OPEN_REG}}):
         raise HTTPException(400, "You have an active NERM registration; you cannot leave your club now")
     await db.users.update_one({"id": user["id"]}, {"$set": {"club_id": "", "club_status": "none"}})
     await audit(user, "club.left", "club", user.get("club_id") or "")

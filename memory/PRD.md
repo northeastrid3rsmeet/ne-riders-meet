@@ -26,3 +26,9 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 
 ## Next tasks
 - Owner signs up with wanderingcritter@gmail.com + setup code, fills real venue/dates/prices/UPI/bank details, replaces sample clubs.
+
+## 2026-12-09
+- Home page filled with NERM info from nerm.online/About: About text, numbers strip (editable in Admin > Content), all 16 editions 2009–2026 (editable in Admin > Editions).
+- Fixes: a rider whose club request was rejected can ask again; past checked-in events no longer block joining or leaving a club; only approved club members can book for friends.
+- Open findings from testing iteration 2 are listed in the finish summary (backlog).
+

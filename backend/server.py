@@ -81,6 +81,30 @@ HELP = [
 ]
 
 
+ABOUT_TEXT = ("North East Riders Meet is an event hosted by the Royal Enfield motorcycle riding community from the North Eastern states of India. "
+              "While the event is primarily meant as a meet of Royal Enfield clubs and riders from the North East, it is also open to Royal Enfield riders from other parts of the country.\n\n"
+              "The event is usually held for 3 to 5 days during October, November or December, bringing together riders, clubs, stories, machines and a culture of brotherhood that continues to grow each year.\n\n"
+              "What began in 2009 at Kaziranga with 20 bikers has grown into one of the most recognisable riding gatherings in the region – shaped by friendship, hosting pride, travel spirit and a shared love for the open road.")
+NERM_EDITIONS = [
+    (2009, "Kaziranga, Assam", "Assam Rhino Club", "20 bikers attended the first edition."),
+    (2010, "Mechuka, Arunachal Pradesh", "Arunachal Pradesh Bullet Club (ABC)", "Expanded the regional footprint."),
+    (2011, "Sohra (Cherrapunjee), Meghalaya", "RERAM", "November 2011 · 183 riders"),
+    (2012, "Kohima, Nagaland", "Nagaland Motorcycling Club (NMC)", "December 2012 · 197 participants"),
+    (2013, "Champhai, Mizoram", "Aizawl Thunders Bullet Club", "21–25 October 2013 · 400 participants"),
+    (2014, "Manipur", "Royal Riders Manipur", "5–7 November 2014 · 600 participants"),
+    (2015, "Nellie, Assam", "Bulls of Assam Motorcycling Club", "27–29 November 2015 · around 650 riders"),
+    (2016, "Pongtung, Meghalaya", "RERAM Strombringers", "10–12 November 2016 · 926 participants"),
+    (2017, "Rengging near Pasighat, Arunachal Pradesh", "Arunachal Bullet Club with The Gliding Piranhas, 30 Degrees North and Royal Siang Riders", "10–12 November 2017"),
+    (2018, "Ravangla Village, South Sikkim", "Open Road Wanderers MC, Sikkim", "26–28 October 2018"),
+    (2019, "Vanzau Chalfilh, Mizoram", "Aizawl Thunders", "26–28 November 2019 · 1500+ participants"),
+    (2022, "Near Dimapur, Nagaland", "Nagaland Motorcycling Club", "1746 participants"),
+    (2023, "Assam", "Black Hurricanes MC", "1–3 December 2023"),
+    (2024, "Tura, Meghalaya", "NH51 Rebels", "3500+ riders"),
+    (2025, "Aalo, Arunachal Pradesh", "30° North", "3500+ riders"),
+    (2026, "Sikkim", "Open Road Wanderers, Sikkim", "16th edition – a new Himalayan chapter"),
+]
+
+
 async def ensure_indexes() -> None:
     for collection, models in INDEXES.items():
         for model in models:
@@ -143,6 +167,15 @@ async def seed() -> None:
              for i, s in enumerate(await db.states.find({"code": {"$ne": "OT"}}, {"_id": 0}).to_list(20))])
     await db.registrations.update_many({"active_key": {"$exists": False}, "status": {"$in": ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED", "CHECKED_IN"]}},
                                        [{"$set": {"active_key": {"$concat": ["$event_id", ":", "$rider_id"]}}}])
+    if not await db.editions.count_documents({}):
+        await db.editions.insert_many([{"id": new_id(), "year": y, "edition": n, "venue": v, "host_club": h, "notes": t}
+                                       for n, (y, v, h, t) in enumerate(NERM_EDITIONS, 1)])
+    await db.settings.update_one({"id": "site", "stats_text": {"$exists": False}}, {"$set": {
+        "stats_text": "16 | Editions through 2026\n3500+ | Recent peak participation\n8 | North Eastern states\nPan-India | Rider brotherhood"}})
+    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "about_text": 1})
+    if s and (s.get("about_text") or "").startswith("["):
+        await db.settings.update_one({"id": "site"}, {"$set": {"about_title": "A legacy of roads, riders and brotherhood", "about_text": ABOUT_TEXT,
+                                                               "stats_text": "16 | Editions through 2026\n3500+ | Recent peak participation\n8 | North Eastern states\nPan-India | Rider brotherhood"}})
 
 
 app = FastAPI()

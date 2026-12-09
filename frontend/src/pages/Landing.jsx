@@ -56,7 +56,9 @@ export default function Landing() {
   const s = site.settings || {};
   const ev = site.event;
   const [faqs, setFaqs] = useState([]);
-  useEffect(() => { api.get("/help").then((r) => setFaqs(r.data.filter((a) => a.is_faq))); }, []);
+  const [editions, setEditions] = useState([]);
+  useEffect(() => { api.get("/help").then((r) => setFaqs(r.data.filter((a) => a.is_faq))); api.get("/editions").then((r) => setEditions(r.data)); }, []);
+  const stats = (s.stats_text || "").split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((x) => x[0]);
   const hero = s.hero_image_url || "/hero.jpg";
   return (
     <div>
@@ -83,6 +85,14 @@ export default function Landing() {
         <div className="tribal-band relative" />
       </section>
 
+      {stats.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
+          <div className="grid grid-cols-2 divide-x divide-y rounded-xl border bg-card sm:grid-cols-4 sm:divide-y-0" data-testid="home-stats">
+            {stats.map(([v, l]) => <div key={l} className="px-5 py-6"><p className="font-display tnum text-3xl font-bold text-primary">{v}</p><p className="mt-1 text-sm text-muted-foreground">{l}</p></div>)}
+          </div>
+        </section>
+      )}
+
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
         <h2 className="font-display text-2xl font-bold text-[var(--chocolate)] sm:text-3xl">From profile to gate in five steps</h2>
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -107,6 +117,22 @@ export default function Landing() {
           </div>
         </div>
       </section>
+
+      {editions.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6" data-testid="home-editions">
+          <h2 className="font-display text-2xl font-bold text-[var(--chocolate)] sm:text-3xl">{s.timeline_title || "Edition by edition, the story grew"}</h2>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[...editions].sort((a, b) => a.year - b.year).map((e, i) => (
+              <div key={e.id} className="tribal-frame rounded-lg border bg-card p-5 pt-7" data-testid={`edition-${e.year}`}>
+                <p className="flex items-baseline justify-between"><span className="font-display tnum text-2xl font-bold text-primary">{e.year}</span><span className="text-xs text-muted-foreground">Edition {e.edition || i + 1}</span></p>
+                <p className="mt-2 font-semibold">{e.venue}</p>
+                <p className="text-sm text-muted-foreground">Hosted by {e.host_club || "—"}</p>
+                {e.notes && <p className="mt-2 text-sm">{e.notes}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {faqs.length > 0 && (
         <section className="mx-auto max-w-3xl px-4 py-16 sm:px-6">

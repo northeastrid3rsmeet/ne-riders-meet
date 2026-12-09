@@ -583,7 +583,7 @@ async def reset_password(uid: str, body: dict, user=Depends(require())):
 # ---------- content ----------
 SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about_title", "about_text", "contact_email",
                    "contact_phone", "whatsapp", "facebook", "instagram", "youtube", "logo_url", "hero_image_url",
-                   "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights"]
+                   "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title"]
 
 
 @router.get("/settings")
