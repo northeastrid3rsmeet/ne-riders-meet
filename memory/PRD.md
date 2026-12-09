@@ -38,3 +38,9 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Backlog (testing iteration 3 open findings): SOS delivery status shown to rider + SOS status history; SOS retry with location; SOS monitor offline warning; transfer approval rollback; atomic quota; stale role scopes (state_scope/club_scope without role, finance+moderator dashboard); password reset; accessible CAPTCHA; profile deletion; manual state pick on zone card; ride edit; SEO tags in static HTML for link previews.
 
 
+## 2026-12-09 (round 3)
+- Added: password reset with 6-digit email code (/forgot-password), admin-editable email sender name + reply-to, rider SOS banner (status, acknowledged by, share/update location, I'm safe), SOS re-press updates the same alert with location, SOS sends instantly then adds location, SOS Monitor offline warning, zone card manual state pick, per-event host club logo/name under hero Register button, BOBMC-style home video reel (YouTube link or uploaded MP4 via chunked upload, floating play button).
+- Fixes: stale role scopes require the role, transfer rollback of registration on failure, indexes awaited at startup, missing editions re-seeded by year, stale Acknowledge can't reopen a resolved SOS, failed reset email doesn't block retry.
+- Backlog (testing iteration 4): full transfer rollback (booking/notifications), atomic quota, ride edit, SEO tags for link previews (needs server-side HTML), finance/auditor+moderator dashboard scope, reset-code attempt race, accessible CAPTCHA, profile deletion, SOS banner offline warning & cleared on sign-out, video publish only on save, host block when no logo, zone API auth & online count tweaks.
+
+

@@ -263,9 +263,11 @@ async def sos_status(sid: str, body: dict, user=Depends(current_user)):
         m = {"id": sid, "user_id": user["id"]}
     else:
         m = {"id": sid} | sos_scope(user)
+        if st == "acknowledged":
+            m["status"] = "open"
     res = await db.sos.update_one(m, {"$set": {"status": st, f"{st}_by": user["name"], f"{st}_at": now_iso()}})
     if not res.matched_count:
-        raise HTTPException(404, "SOS not found")
+        raise HTTPException(404 if not await db.sos.find_one({"id": sid}) else 409, "SOS not found" if st != "acknowledged" else "This SOS was already acknowledged or resolved")
     s = await db.sos.find_one({"id": sid}, P)
     if s["user_id"] != user["id"]:
         await db.notifications.insert_one({"id": new_id(), "user_id": s["user_id"], "read": False, "created_at": now_iso(),
@@ -353,6 +355,7 @@ async def forgot_password(body: ForgotIn):
             await send_email(to=[email], subject="Your NERM password reset code", html=html)
         except Exception as exc:
             logger.warning("reset email failed: %s", exc)
+            await db.password_resets.delete_one({"email": email})
             raise HTTPException(503, "We couldn't send the email right now. Please try again in a few minutes.")
     return {"ok": True, "message": "If an account exists for this email, a 6-digit code is on its way."}
 

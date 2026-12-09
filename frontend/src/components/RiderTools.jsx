@@ -65,16 +65,18 @@ export function SosDialog({ open, setOpen }) {
   const [busy, setBusy] = useState(false);
   const send = async () => {
     setBusy(true);
-    let pos = {};
-    try { pos = await getPosition(); } catch { toast.warning("Sending SOS without your location – you can share it again from the SOS banner"); }
+    const posP = getPosition().catch(() => null);
     try {
-      const r = (await api.post("/sos", { ...pos, message: msg })).data;
-      const mail = { sent: "email sent", failed: "email could not be sent", pending: "email on its way", none: "no email address on file" }[r.email_status] || "";
+      const r = (await api.post("/sos", { message: msg })).data;
+      const mail = { sent: "email sent", failed: "email could not be sent", pending: "email being sent", none: "no email address on file" }[r.email_status] || "";
       const text = `${r.duplicate ? "SOS updated" : "SOS sent"}: ${r.notified} team member${r.notified === 1 ? "" : "s"} alerted in the app${mail ? `, ${mail}` : ""}`;
       if (!r.notified && r.email_status !== "sent") toast.error(`${text}. Please also call 112 or your club directly.`, { duration: 10000 });
       else (r.email_status === "failed" ? toast.warning : toast.success)(text, { duration: 8000 });
       window.dispatchEvent(new Event("nerm-sos"));
       setOpen(false); setMsg("");
+      const pos = await posP;
+      if (pos) { await api.post("/sos", pos).catch(() => {}); window.dispatchEvent(new Event("nerm-sos")); }
+      else toast.warning("Your location wasn't shared – tap 'Share location' on the SOS banner");
     } catch (e) { toast.error(`${errMsg(e)}. Please call 112 or your club directly.`); } finally { setBusy(false); }
   };
   return (
