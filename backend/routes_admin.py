@@ -303,6 +303,8 @@ async def create_event(body: dict, user=Depends(REG_ADMIN)):
 
 @router.get("/events/{event_id}")
 async def admin_event(event_id: str, user=Depends(current_user)):
+    if not user.get("roles"):
+        raise HTTPException(403, "Not an admin")
     ev = await event_or_404(event_id)
     ev["packages"] = await db.packages.find({"event_id": event_id}, P).sort("sort", 1).to_list(50)
     ev["phases"] = await db.phases.find({"event_id": event_id}, P).sort("priority", 1).to_list(20)

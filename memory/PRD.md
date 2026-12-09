@@ -1,0 +1,28 @@
+# NERM Online – PRD
+
+## Original problem statement
+I want to build a same application of BOBMC RiderMania , app.bobmc.info for nerm.online to create profile permanently for all the riders and they can register for North East Riders Meet every year using the same web app. Checkout all the features by logging in here:- https://app.bobmc.info/login (credentials provided). All the required features is mentioned in the attached pdf file too (NEAR CONNECT Technical Project Proposal). Colour scheme: African-inspired – burnt orange & terracotta, golden ochre & mustard, deep chocolate brown & charcoal, earthy olive & forest green, traditional geometric tribal-inspired borders and patterns. Logo of North East Riders Meet attached. Make sure everything in backend can be editable.
+
+User choices: UPI / bank transfer only, manually verified in admin · Club verification, then payment · Email + password login with own captcha · Super admin: wanderingcritter@gmail.com · Modules: gate QR scanner, club booking / register for friend, reports CSV, editable help & FAQs.
+
+## Architecture
+- FastAPI (core.py, logic.py, routes_public.py, routes_admin.py, storage.py, server.py) + MongoDB; JWT auth (7 days), bcrypt, Pillow image captcha (answer in `captchas`, one-time, 10 min).
+- Emergent Object Storage for profile photos, payment proofs, UPI QR, banners, logos.
+- React + shadcn, Cinzel + Plus Jakarta Sans, tribal CSS bands. QR: qrcode.react; scanning: html5-qrcode.
+- Roles: super_admin, registration_admin, finance_admin, state_spoc (state scope), club_moderator (club scope), gate_scanner, auditor.
+
+## Implemented (2026-12-09)
+- Public landing (CMS-driven hero, featured event, packages with slots left, FAQ), help centre, clubs directory.
+- Signup/login (Rider ID or email) with captcha; permanent Rider ID NERM-000001; profile with photo, personal, state, club (membership verification), emergency contacts, motorcycles, consent; Digital Rider ID card; attendance history (auto + manual past editions); change password.
+- Registration: for myself / with friends (Rider IDs) / club bulk (moderator); phases with eligibility (NEAR, non-NEAR, open), package & event capacity, club quotas; status flow PENDING_VERIFICATION → VERIFIED → PAYMENT_PENDING (hold window countdown) → payment_review → CONFIRMED (QR pass) → CHECKED_IN; expiry, cancel, needs-info resubmit; booking timeline.
+- Payment desk: UPI QR (uploaded or generated from UPI ID), bank details, UTR + screenshot; admin approve/reject, refunds, cancel.
+- Admin: dashboard breakdowns, verification queue (scoped), registrations (filters, detail, override, reissue/revoke pass), payments, events & pricing (details, payment settings, packages, phases, quotas, past editions), clubs & states, riders & roles (edit any profile, roles/scopes, reset password, disable), site content & help CMS, CSV reports, audit log, gate scanner (camera + manual, valid/already used/revoked/not confirmed/wrong event).
+- Security fixes after test run 1: super-admin email reserved behind setup code; bank details hidden from public event list; admin event endpoint requires staff; private files restricted by purpose.
+
+## Backlog (from test report, not yet fixed)
+P0: self-service password reset (needs email); session revoke on logout/password change; atomic/unique guards for concurrent bookings, approvals, UTR; override to VERIFIED should open payment window; override CONFIRMED should respect payment; recalc booking amount on package change; under-payment check; dashboard "collected" should use received amount; booking detail scoping for moderators; moderator self-verification guard.
+P1: CSV formula escaping, capacity 0 handling, global reg-code collision on reused prefix, new package/phase default inactive, state SPOC member verification, finance/auditor registrations access, accessible captcha alternative, phase prices, multi-event picker on register page, rider data deletion.
+P2: indexes, error/retry states, 401 handling, health endpoint, editable colour palette.
+
+## Next tasks
+- Owner signs up with wanderingcritter@gmail.com + setup code, fills real venue/dates/prices/UPI/bank details, replaces sample clubs.

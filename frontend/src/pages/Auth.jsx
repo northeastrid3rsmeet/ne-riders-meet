@@ -68,7 +68,7 @@ export function Login() {
 export function Signup() {
   const { signIn } = useAuth();
   const nav = useNavigate();
-  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "" });
   const [cap, setCap] = useState({});
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -100,6 +100,10 @@ export function Signup() {
           <Field label="Confirm password" id="p2"><Input id="p2" type="password" value={form.confirm} onChange={set("confirm")} required data-testid="signup-confirm-input" /></Field>
         </div>
         <Captcha onChange={onCap} reloadKey={reload} />
+        <details className="text-sm text-muted-foreground">
+          <summary className="cursor-pointer" data-testid="signup-admin-code-toggle">Organiser? Enter admin setup code</summary>
+          <Input className="mt-2" value={form.admin_setup_code} onChange={set("admin_setup_code")} placeholder="Only for the NERM super admin" data-testid="signup-admin-code-input" />
+        </details>
         <Button type="submit" className="w-full" disabled={busy} data-testid="signup-submit-button">
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create profile
         </Button>

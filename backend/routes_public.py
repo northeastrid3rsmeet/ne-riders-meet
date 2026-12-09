@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import io
+import os
 import random
 import re
 import secrets
@@ -70,6 +71,7 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=8, max_length=100)
     captcha_id: str
     captcha_answer: str
+    admin_setup_code: str | None = None
 
 
 class LoginIn(BaseModel):
@@ -85,6 +87,8 @@ async def register(body: RegisterIn):
     email = body.email.lower()
     if await db.users.find_one({"email": email}):
         raise HTTPException(400, "An account with this email already exists. Please log in.")
+    if email in SUPER_ADMIN_EMAILS and (body.admin_setup_code or "").strip() != os.environ.get("SUPER_ADMIN_SETUP_CODE", "\0"):
+        raise HTTPException(403, "This email is reserved for the NERM super admin. Enter the admin setup code to create it.")
     code = f"NERM-{await next_seq('rider'):06d}"
     user = {"id": new_id(), "rider_code": code, "email": email, "name": body.name.strip(), "phone": body.phone.strip(),
             "password_hash": hash_pw(body.password), "roles": ["super_admin"] if email in SUPER_ADMIN_EMAILS else [],
@@ -255,7 +259,10 @@ async def public_file(path: str):
 async def private_file(path: str, authorization: str = Header(None), auth: str = Query(None)):
     user = await user_from_auth(authorization or (f"Bearer {auth}" if auth else None))
     rec = await db.files.find_one({"storage_path": path, "is_deleted": False}, {"_id": 0})
-    if not rec or not (rec["owner_id"] == user["id"] or rec.get("public") or is_staff(user)):
+    allowed = rec and (rec["owner_id"] == user["id"] or rec.get("public") or (
+        has_role(user, "registration_admin", "finance_admin", "auditor") if rec.get("purpose") == "payment_proof"
+        else rec.get("purpose") == "profile_photo" and is_staff(user)))
+    if not allowed:
         raise HTTPException(404, "File not found")
     return await _serve(rec)
 
@@ -286,7 +293,7 @@ async def event_public(ev: dict) -> dict:
 
 @router.get("/events")
 async def list_events():
-    evs = await db.events.find({"status": {"$ne": "draft"}}, {"_id": 0}).sort("edition_year", -1).to_list(50)
+    evs = await db.events.find({"status": {"$ne": "draft"}}, {"_id": 0, "account_number": 0, "ifsc": 0, "account_name": 0}).sort("edition_year", -1).to_list(50)
     return evs
 
 
