@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, Bike, Download, Loader2, LocateFixed, MapPin, Radar, Share, Users } from "lucide-react";
@@ -17,14 +17,19 @@ export const getPosition = () => new Promise((resolve, reject) => {
 export function ZoneCard({ onZone, dark = false }) {
   const [z, setZ] = useState(() => JSON.parse(sessionStorage.getItem("nerm_zone") || "null"));
   const [busy, setBusy] = useState(false);
+  const [states, setStates] = useState([]);
+  const [denied, setDenied] = useState(false);
   useEffect(() => { if (z?.state_id && onZone) onZone(z.state_id); }, [z, onZone]);
+  useEffect(() => { api.get("/states").then((r) => setStates(r.data.filter((s) => s.code !== "OT"))).catch(() => {}); }, []);
+  const run = async (payload) => {
+    const r = await api.post("/zone/detect", payload);
+    sessionStorage.setItem("nerm_zone", JSON.stringify(r.data)); setZ(r.data);
+  };
   const detect = async () => {
     setBusy(true);
-    try {
-      const r = await api.post("/zone/detect", await getPosition());
-      sessionStorage.setItem("nerm_zone", JSON.stringify(r.data)); setZ(r.data);
-    } catch (e) { toast.error(e.response ? errMsg(e) : e.message); } finally { setBusy(false); }
+    try { await run(await getPosition()); setDenied(false); } catch (e) { setDenied(true); toast.error(e.response ? errMsg(e) : `${e.message}. Pick your state below instead.`); } finally { setBusy(false); }
   };
+  const pick = (id) => run({ state_id: id }).catch((e) => toast.error(errMsg(e)));
   return (
     <div className={`rounded-xl border p-5 ${dark ? "bg-[var(--chocolate)] text-[#f4e7d3]" : "bg-card"}`} data-testid="zone-card">
       <div className="flex items-start justify-between gap-3">
@@ -36,13 +41,20 @@ export function ZoneCard({ onZone, dark = false }) {
       <p className="font-display mt-1 text-2xl font-bold text-primary" data-testid="zone-name">
         {z ? (z.in_north_east ? `${z.zone} Zone` : "Outside the North East") : "Tap Detect to find your zone"}
       </p>
-      {z && <p className="text-xs opacity-70" data-testid="zone-coords">(Lat: {z.lat}, Lon: {z.lon}){z.place_state && !z.in_north_east ? ` · ${z.place_state}` : ""}</p>}
+      {z && !z.manual && <p className="text-xs opacity-70" data-testid="zone-coords">(Lat: {z.lat}, Lon: {z.lon}){z.place_state && !z.in_north_east ? ` · ${z.place_state}` : ""}</p>}
+      {z?.manual && <p className="text-xs opacity-70" data-testid="zone-coords">Chosen manually</p>}
       {z?.in_north_east ? (
         <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm" data-testid="zone-stats">
           {[["Clubs", z.clubs], ["Members", z.members], ["Online", z.online]].map(([l, v]) => (
             <div key={l} className={`rounded-md py-2 ${dark ? "bg-white/10" : "bg-secondary"}`}><p className="tnum text-xl font-bold">{v}</p><p className="text-xs opacity-75">{l}</p></div>))}
         </div>
       ) : <p className="mt-3 text-sm opacity-75">Zone member and club stats appear here once your location is detected.</p>}
+      {(denied || z?.manual || !z) && states.length > 0 && (
+        <select onChange={(e) => e.target.value && pick(e.target.value)} value={z?.manual ? z.state_id : ""} className="mt-3 w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" data-testid="zone-manual-select">
+          <option value="">Or choose your state…</option>
+          {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      )}
       <Link to="/clubs" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary" data-testid="zone-my-clubs">Clubs in my zone →</Link>
     </div>
   );
@@ -54,12 +66,16 @@ export function SosDialog({ open, setOpen }) {
   const send = async () => {
     setBusy(true);
     let pos = {};
-    try { pos = await getPosition(); } catch { toast.warning("Sending SOS without your location"); }
+    try { pos = await getPosition(); } catch { toast.warning("Sending SOS without your location – you can share it again from the SOS banner"); }
     try {
-      const r = await api.post("/sos", { ...pos, message: msg });
-      toast.success(r.data.duplicate ? "Your SOS is already active – help has been alerted" : "SOS sent to the Web Master and your club moderators");
+      const r = (await api.post("/sos", { ...pos, message: msg })).data;
+      const mail = { sent: "email sent", failed: "email could not be sent", pending: "email on its way", none: "no email address on file" }[r.email_status] || "";
+      const text = `${r.duplicate ? "SOS updated" : "SOS sent"}: ${r.notified} team member${r.notified === 1 ? "" : "s"} alerted in the app${mail ? `, ${mail}` : ""}`;
+      if (!r.notified && r.email_status !== "sent") toast.error(`${text}. Please also call 112 or your club directly.`, { duration: 10000 });
+      else (r.email_status === "failed" ? toast.warning : toast.success)(text, { duration: 8000 });
+      window.dispatchEvent(new Event("nerm-sos"));
       setOpen(false); setMsg("");
-    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+    } catch (e) { toast.error(`${errMsg(e)}. Please call 112 or your club directly.`); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -72,6 +88,41 @@ export function SosDialog({ open, setOpen }) {
         </Button>
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function MySos() {
+  const { user } = useAuth();
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api.get("/sos/mine").then((r) => setS(r.data.find((x) => x.status !== "resolved") || null)).catch(() => {}), []);
+  useEffect(() => {
+    if (!user) return undefined;
+    load();
+    const t = setInterval(load, 20000);
+    window.addEventListener("nerm-sos", load);
+    return () => { clearInterval(t); window.removeEventListener("nerm-sos", load); };
+  }, [user, load]);
+  if (!user || !s) return null;
+  const share = async () => {
+    setBusy(true);
+    try { const p = await getPosition(); await api.post("/sos", p); toast.success("Location shared with the team"); load(); }
+    catch (e) { toast.error(e.response ? errMsg(e) : e.message); } finally { setBusy(false); }
+  };
+  const safe = async () => { try { await api.post(`/sos/${s.id}/status`, { status: "resolved" }); toast.success("Glad you're safe"); setS(null); } catch (e) { toast.error(errMsg(e)); } };
+  const ack = s.status === "acknowledged";
+  return (
+    <div className={`sticky top-0 z-30 px-4 py-2.5 text-sm text-white ${ack ? "bg-[#854d0e]" : "bg-[#b91c1c]"}`} data-testid="my-sos-banner">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="flex items-center gap-2 font-semibold" data-testid="my-sos-status"><AlertTriangle className="h-4 w-4" />
+          {ack ? `Help is coming – ${s.acknowledged_by} acknowledged your SOS` : "SOS active – waiting for the team to acknowledge"}</p>
+        <span className="text-xs opacity-85">{s.lat != null ? "Location shared" : "No location shared yet"}{s.email_status === "failed" ? " · email failed, in-app alert sent" : ""}</span>
+        <div className="ml-auto flex gap-2">
+          <Button size="sm" variant="secondary" onClick={share} disabled={busy} data-testid="my-sos-share-location"><MapPin className="mr-1 h-4 w-4" />{s.lat != null ? "Update location" : "Share location"}</Button>
+          <Button size="sm" variant="outline" className="border-white/60 bg-transparent text-white hover:bg-white/15 hover:text-white" onClick={safe} data-testid="my-sos-safe">I'm safe</Button>
+        </div>
+      </div>
+    </div>
   );
 }
 

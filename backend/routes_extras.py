@@ -2,16 +2,21 @@ import asyncio
 import io
 import json
 import logging
+import secrets
 from datetime import timedelta
 from html import escape
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from bson import Binary
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile
 from PIL import Image
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-from core import audit, current_user, db, has_role, new_id, now, now_iso, require
+from core import audit, current_user, db, has_role, hash_pw, new_id, now, now_iso, require, verify_pw
 from emailer import EMAIL_FROM_NAME, send_email
+from routes_public import check_captcha
+from storage import APP_NAME, get_object, put_object
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
@@ -23,8 +28,9 @@ CENTROIDS = {"Assam": (26.2, 92.9), "Arunachal Pradesh": (28.2, 94.7), "Manipur"
 
 
 class GeoIn(BaseModel):
-    lat: float = Field(ge=-90, le=90)
-    lon: float = Field(ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    state_id: str | None = None
 
 
 async def reverse_state(lat: float, lon: float) -> str | None:
@@ -40,11 +46,20 @@ async def reverse_state(lat: float, lon: float) -> str | None:
 
 @router.post("/zone/detect")
 async def detect_zone(body: GeoIn):
-    name = await reverse_state(body.lat, body.lon)
+    if body.state_id:
+        st = await db.states.find_one({"id": body.state_id, "code": {"$ne": "OT"}}, P)
+        if not st:
+            raise HTTPException(404, "State not found")
+        name, body.lat, body.lon = st["name"], *CENTROIDS.get(st["name"], (None, None))
+    elif body.lat is None or body.lon is None:
+        raise HTTPException(400, "Location or state is required")
+    else:
+        name = await reverse_state(body.lat, body.lon)
     if name is None and 21.5 <= body.lat <= 29.6 and 88.0 <= body.lon <= 97.5:
         name = min(CENTROIDS, key=lambda s: (CENTROIDS[s][0] - body.lat) ** 2 + (CENTROIDS[s][1] - body.lon) ** 2)
     st = await db.states.find_one({"name": name}, P) if name in CENTROIDS else None
-    out = {"lat": round(body.lat, 2), "lon": round(body.lon, 2), "place_state": name, "in_north_east": bool(st)}
+    out = {"lat": round(body.lat, 2) if body.lat is not None else None, "lon": round(body.lon, 2) if body.lon is not None else None,
+           "manual": bool(body.state_id), "place_state": name, "in_north_east": bool(st)}
     if st:
         club_ids = [c["id"] for c in await db.clubs.find({"state_id": st["id"], "status": "active"}, {"_id": 0, "id": 1}).to_list(500)]
         since = (now() - timedelta(minutes=3)).isoformat()
@@ -170,34 +185,54 @@ async def email_sos(s: dict, emails: list[str]):
             f'<p style="margin-top:16px"><b>Open the NERM app → SOS Monitor</b> to acknowledge and resolve this alert.</p>'
             f'<p style="font-size:12px;color:#888;margin-top:24px">Sent by {escape(EMAIL_FROM_NAME)}. We never ask for your password by email.</p></td></tr></table>')
     try:
-        await send_email(to=emails, subject=f"SOS: {s['rider_name']} needs help", html=html, idempotency_key=f"sos-{s['id']}")
-        await db.sos.update_one({"id": s["id"]}, {"$set": {"email_status": "sent"}})
+        await send_email(to=emails, subject=f"SOS: {s['rider_name']} needs help", html=html, idempotency_key=f"sos-{s['id']}-{s.get('updates', 0)}")
+        status = "sent"
     except Exception as exc:
         logger.warning("SOS email failed: %s", exc)
-        await db.sos.update_one({"id": s["id"]}, {"$set": {"email_status": "failed"}})
+        status = "failed"
+    await db.sos.update_one({"id": s["id"]}, {"$set": {"email_status": status}})
+    return status
 
 
-@router.post("/sos")
-async def raise_sos(body: SosIn, request: Request, user=Depends(current_user)):
-    recent = await db.sos.find_one({"user_id": user["id"], "status": "open", "created_at": {"$gte": (now() - timedelta(minutes=2)).isoformat()}}, P)
-    if recent:
-        return {**recent, "duplicate": True}
-    club = await db.clubs.find_one({"id": user.get("club_id")}, P) if user.get("club_status") == "verified" else None
-    s = {"id": new_id(), "user_id": user["id"], "rider_name": user["name"], "rider_code": user["rider_code"], "phone": user.get("phone"),
-         "blood_group": user.get("blood_group"), "emergency_contacts": user.get("emergency_contacts") or [],
-         "club_id": club["id"] if club else None, "club_name": club["name"] if club else None,
-         "lat": body.lat, "lon": body.lon, "message": body.message, "status": "open", "email_status": "pending", "created_at": now_iso()}
-    await db.sos.insert_one(s.copy())
+async def alert_staff(s: dict, user: dict, text: str) -> dict:
     staff, emails = await sos_recipients(s["club_id"])
-    text = f"SOS from {user['name']} ({user['rider_code']}){' – ' + club['name'] if club else ''}. Open SOS Monitor."
     notes = [{"id": new_id(), "user_id": u["id"], "read": False, "created_at": now_iso(), "text": text, "kind": "sos", "link": "/sos-monitor"}
              for u in staff if u["id"] != user["id"]]
     if notes:
         await db.notifications.insert_many(notes)
+    status = "none"
     if emails:
-        asyncio.create_task(email_sos(s, emails))
+        try:
+            status = await asyncio.wait_for(asyncio.shield(asyncio.create_task(email_sos(s, emails))), timeout=15)
+        except asyncio.TimeoutError:
+            status = "pending"
+    return {"notified": len(notes), "emailed": len(emails), "email_status": status}
+
+
+@router.post("/sos")
+async def raise_sos(body: SosIn, user=Depends(current_user)):
+    active = await db.sos.find_one({"user_id": user["id"], "status": {"$in": ["open", "acknowledged"]},
+                                    "created_at": {"$gte": (now() - timedelta(hours=6)).isoformat()}}, P, sort=[("created_at", -1)])
+    if active:
+        upd = {"updates": active.get("updates", 0) + 1, "updated_at": now_iso()}
+        if body.lat is not None:
+            upd |= {"lat": body.lat, "lon": body.lon}
+        if body.message:
+            upd["message"] = body.message
+        await db.sos.update_one({"id": active["id"]}, {"$set": upd})
+        s = {**active, **upd}
+        what = "shared a new location" if body.lat is not None else "pressed SOS again"
+        out = await alert_staff(s, user, f"SOS update: {user['name']} ({user['rider_code']}) {what}. Open SOS Monitor.")
+        return {**s, **out, "duplicate": True}
+    club = await db.clubs.find_one({"id": user.get("club_id")}, P) if user.get("club_status") == "verified" else None
+    s = {"id": new_id(), "user_id": user["id"], "rider_name": user["name"], "rider_code": user["rider_code"], "phone": user.get("phone"),
+         "blood_group": user.get("blood_group"), "emergency_contacts": user.get("emergency_contacts") or [],
+         "club_id": club["id"] if club else None, "club_name": club["name"] if club else None, "updates": 0,
+         "lat": body.lat, "lon": body.lon, "message": body.message, "status": "open", "email_status": "pending", "created_at": now_iso()}
+    await db.sos.insert_one(s.copy())
+    out = await alert_staff(s, user, f"SOS from {user['name']} ({user['rider_code']}){' – ' + club['name'] if club else ''}. Open SOS Monitor.")
     await audit(user, "sos.raised", "sos", s["id"])
-    return {**s, "notified": len(staff), "emailed": len(emails)}
+    return {**s, **out, "email_status": out["email_status"]}
 
 
 def sos_scope(user: dict) -> dict:
@@ -282,3 +317,129 @@ async def rider_lookup(code: str, user=Depends(current_user)):
         raise HTTPException(404, "No rider with this Rider ID")
     club = await db.clubs.find_one({"id": t.get("club_id")}, {"_id": 0, "name": 1}) if t.get("club_status") == "verified" else None
     return {"name": t["name"], "rider_code": t["rider_code"], "club": club["name"] if club else None, "approved_member": bool(club)}
+
+
+# ---------- password reset (6-digit code by email) ----------
+class ForgotIn(BaseModel):
+    email: str = Field(max_length=200)
+    captcha_id: str
+    captcha_answer: str
+
+
+class ResetIn(BaseModel):
+    email: str = Field(max_length=200)
+    code: str = Field(pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=100)
+
+
+@router.post("/auth/forgot-password")
+async def forgot_password(body: ForgotIn):
+    await check_captcha(body.captcha_id, body.captcha_answer)
+    email = body.email.strip().lower()
+    u = await db.users.find_one({"email": email, "status": {"$ne": "disabled"}}, {"_id": 0, "id": 1, "name": 1})
+    prev = await db.password_resets.find_one({"email": email}, P)
+    if u and not (prev and prev["created_at"] > (now() - timedelta(seconds=60)).isoformat()):
+        code = f"{secrets.randbelow(10 ** 6):06d}"
+        await db.password_resets.update_one({"email": email}, {"$set": {
+            "email": email, "code_hash": hash_pw(code), "attempts": 0, "created_at": now_iso(),
+            "expires_at": (now() + timedelta(minutes=15)).isoformat()}}, upsert=True)
+        html = (f'<table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Arial,sans-serif;color:#2b1a0e">'
+                f'<h2 style="color:#c8521a;margin:0 0 12px">Reset your NERM password</h2><p>Hi {escape(u["name"])},</p>'
+                f'<p>Use this code to set a new password. It works for 15 minutes.</p>'
+                f'<p style="font-size:32px;letter-spacing:8px;font-weight:bold;margin:16px 0">{code}</p>'
+                f'<p>If you did not ask for this, you can ignore this email; your password stays the same.</p>'
+                f'<p style="font-size:12px;color:#888;margin-top:24px">Sent by {escape(EMAIL_FROM_NAME)}. Never share this code with anyone.</p></td></tr></table>')
+        try:
+            await send_email(to=[email], subject="Your NERM password reset code", html=html)
+        except Exception as exc:
+            logger.warning("reset email failed: %s", exc)
+            raise HTTPException(503, "We couldn't send the email right now. Please try again in a few minutes.")
+    return {"ok": True, "message": "If an account exists for this email, a 6-digit code is on its way."}
+
+
+@router.post("/auth/reset-password")
+async def reset_password(body: ResetIn):
+    email = body.email.strip().lower()
+    doc = await db.password_resets.find_one({"email": email}, P)
+    if not doc or doc["expires_at"] < now_iso():
+        raise HTTPException(400, "This code has expired. Request a new one.")
+    if doc["attempts"] >= 5:
+        await db.password_resets.delete_one({"email": email})
+        raise HTTPException(400, "Too many wrong codes. Request a new one.")
+    if not verify_pw(body.code, doc["code_hash"]):
+        await db.password_resets.update_one({"email": email}, {"$inc": {"attempts": 1}})
+        raise HTTPException(400, "That code is not correct")
+    u = await db.users.find_one({"email": email}, {"_id": 0, "id": 1, "name": 1, "roles": 1})
+    if not u:
+        raise HTTPException(400, "This code has expired. Request a new one.")
+    await db.users.update_one({"id": u["id"]}, {"$set": {"password_hash": hash_pw(body.new_password)}, "$inc": {"token_version": 1}})
+    await db.password_resets.delete_one({"email": email})
+    await audit(u, "auth.password_reset", "user", u["id"])
+    return {"ok": True}
+
+
+# ---------- home video (chunked upload + range serving) ----------
+VIDEO_TYPES = {"mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime"}
+CHUNK_MAX = 6 * 1024 * 1024
+VIDEO_MAX = 60 * 1024 * 1024
+_video_cache: dict = {}
+
+
+@router.post("/admin/home-video/chunk")
+async def video_chunk(upload_id: str = Form(..., max_length=64), index: int = Form(..., ge=0), total: int = Form(..., ge=1, le=12),
+                      filename: str = Form(...), file: UploadFile = File(...), user=Depends(require("registration_admin"))):
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in VIDEO_TYPES:
+        raise HTTPException(400, "Only MP4, WEBM or MOV videos are allowed")
+    data = await file.read()
+    if len(data) > CHUNK_MAX or index >= total:
+        raise HTTPException(413, "Video part is too large")
+    await db.video_chunks.update_one({"upload_id": upload_id, "index": index},
+                                     {"$set": {"data": Binary(data), "user_id": user["id"], "created_at": now_iso()}}, upsert=True)
+    if index < total - 1:
+        return {"received": index + 1, "total": total}
+    parts = await db.video_chunks.find({"upload_id": upload_id, "user_id": user["id"]}, {"_id": 0, "index": 1, "data": 1}).sort("index", 1).to_list(total)
+    if [p["index"] for p in parts] != list(range(total)):
+        raise HTTPException(400, "Some video parts are missing, please upload again")
+    blob = b"".join(bytes(p["data"]) for p in parts)
+    await db.video_chunks.delete_many({"upload_id": upload_id})
+    if len(blob) > VIDEO_MAX:
+        raise HTTPException(413, "Video is too large (max 60 MB)")
+    path = f"{APP_NAME}/public/{user['id']}/{new_id()}.{ext}"
+    try:
+        res = await run_in_threadpool(put_object, path, blob, VIDEO_TYPES[ext])
+    except Exception:
+        raise HTTPException(502, "Upload failed, please try again shortly")
+    rec = {"id": new_id(), "owner_id": user["id"], "storage_path": res["path"], "purpose": "home_video", "public": True,
+           "original_filename": filename, "content_type": VIDEO_TYPES[ext], "size": len(blob), "is_deleted": False, "created_at": now_iso()}
+    await db.files.insert_one(rec.copy())
+    await db.settings.update_one({"id": "site"}, {"$set": {"home_video_path": res["path"]}})
+    await audit(user, "home_video.uploaded", "file", rec["id"])
+    return rec
+
+
+@router.get("/home-video")
+async def home_video(range_header: str | None = Header(None, alias="Range")):
+    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "home_video_path": 1}) or {}
+    rec = await db.files.find_one({"storage_path": s.get("home_video_path"), "purpose": "home_video", "is_deleted": False}, P)
+    if not rec:
+        raise HTTPException(404, "No video")
+    if rec["storage_path"] not in _video_cache:
+        try:
+            data, _ = await run_in_threadpool(get_object, rec["storage_path"])
+        except Exception:
+            raise HTTPException(404, "Video not available")
+        _video_cache.clear()
+        _video_cache[rec["storage_path"]] = data
+    data = _video_cache[rec["storage_path"]]
+    size, ct = len(data), rec["content_type"]
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "public, max-age=3600"}
+    if range_header and range_header.startswith("bytes="):
+        a, _, b = range_header[6:].split(",")[0].partition("-")
+        start = int(a) if a else max(size - int(b or 0), 0)
+        end = min(int(b), size - 1) if a and b else size - 1
+        if start >= size:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        return Response(content=data[start:end + 1], status_code=206, media_type=ct,
+                        headers=headers | {"Content-Range": f"bytes {start}-{end}/{size}"})
+    return Response(content=data, media_type=ct, headers=headers)

@@ -6,7 +6,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from core import ROLES, audit, csv_safe, current_user, db, has_role, hash_pw, is_staff, new_id, now_iso, paging, public_user, require
+from core import ROLES, audit, csv_safe, current_user, db, mod_clubs, spoc_states, has_role, hash_pw, is_staff, new_id, now_iso, paging, public_user, require
 from logic import ACTIVE_REG, confirm_booking, event_or_404, expire_overdue, profile_missing, push_history, recalc_amount, refresh_booking
 from routes_public import ProfileIn, apply_profile, booking_detail
 
@@ -300,7 +300,7 @@ async def admin_cancel(booking_id: str, body: dict, user=Depends(REG_ADMIN)):
 EVENT_FIELDS = ["code", "title", "edition_year", "tagline", "description", "venue", "map_url", "start_date", "end_date",
                 "status", "capacity", "hold_hours", "reg_prefix", "require_verification", "max_riders_per_booking",
                 "club_booking_max", "upi_id", "payee_name", "bank_name", "account_name", "account_number", "ifsc", "branch",
-                "upi_qr_path", "banner_path", "payment_instructions", "rules_text", "refund_policy", "privacy_notice",
+                "upi_qr_path", "banner_path", "host_logo_path", "host_club", "payment_instructions", "rules_text", "refund_policy", "privacy_notice",
                 "privacy_version", "pass_instructions", "show_bank_public"]
 
 
@@ -449,9 +449,9 @@ async def all_clubs(user=Depends(current_user)):
 
 @router.get("/clubs/{cid}/members")
 async def club_members(cid: str, user=Depends(REVIEWERS)):
-    if not has_role(user, "registration_admin") and cid not in (user.get("club_scope") or []):
+    if not has_role(user, "registration_admin") and cid not in mod_clubs(user):
         club = await db.clubs.find_one({"id": cid}, P)
-        if not club or club.get("state_id") not in (user.get("state_scope") or []):
+        if not club or club.get("state_id") not in spoc_states(user):
             raise HTTPException(403, "Not your club")
     return await db.users.find({"club_id": cid}, {"_id": 0, "password_hash": 0, "emergency_contacts": 0}).sort("name", 1).to_list(1000)
 
@@ -461,9 +461,9 @@ async def member_club_status(uid: str, body: dict, user=Depends(REVIEWERS)):
     u = await db.users.find_one({"id": uid}, P)
     if not u or not u.get("club_id"):
         raise HTTPException(404, "Member not found")
-    if not has_role(user, "registration_admin") and u["club_id"] not in (user.get("club_scope") or []):
+    if not has_role(user, "registration_admin") and u["club_id"] not in mod_clubs(user):
         club = await db.clubs.find_one({"id": u["club_id"]}, P)
-        if not club or club.get("state_id") not in (user.get("state_scope") or []):
+        if not club or club.get("state_id") not in spoc_states(user):
             raise HTTPException(403, "Not your club")
     if uid == user["id"] and not has_role(user, "registration_admin"):
         raise HTTPException(403, "You cannot approve your own membership")
@@ -592,7 +592,8 @@ async def reset_password(uid: str, body: dict, user=Depends(require())):
 SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about_title", "about_text", "contact_email",
                    "contact_phone", "whatsapp", "facebook", "instagram", "youtube", "logo_url", "hero_image_url",
                    "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title",
-                   "seo_title", "seo_description", "seo_keywords", "app_short_name"]
+                   "seo_title", "seo_description", "seo_keywords", "app_short_name", "email_from_name", "email_reply_to",
+                   "home_video_url", "home_video_path", "home_video_title"]
 
 
 @router.get("/settings")

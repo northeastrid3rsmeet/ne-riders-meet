@@ -35,6 +35,45 @@ function UrlUpload({ label, value, onChange, testId }) {
   );
 }
 
+function VideoSettings({ f, setF }) {
+  const [pct, setPct] = useState(null);
+  const upload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 60 * 1024 * 1024) { toast.error("Video is too large (max 60 MB)"); return; }
+    const size = 5 * 1024 * 1024, total = Math.ceil(file.size / size), id = crypto.randomUUID();
+    try {
+      let rec;
+      for (let i = 0; i < total; i++) {
+        const fd = new FormData();
+        fd.append("upload_id", id); fd.append("index", i); fd.append("total", total); fd.append("filename", file.name);
+        fd.append("file", file.slice(i * size, (i + 1) * size), file.name);
+        rec = (await api.post("/admin/home-video/chunk", fd)).data;
+        setPct(Math.round(((i + 1) / total) * 100));
+      }
+      setF((x) => ({ ...x, home_video_path: rec.storage_path }));
+      toast.success("Video uploaded");
+    } catch (err) { toast.error(errMsg(err)); } finally { setPct(null); }
+  };
+  return (
+    <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2" data-testid="video-settings">
+      <p className="font-semibold sm:col-span-2">Home page floating video</p>
+      <Field label="YouTube link (used first if set)"><Input value={f.home_video_url || ""} onChange={(e) => setF({ ...f, home_video_url: e.target.value })} placeholder="https://youtu.be/..." data-testid="video-url" /></Field>
+      <Field label="Video title (optional)"><Input value={f.home_video_title || ""} onChange={(e) => setF({ ...f, home_video_title: e.target.value })} data-testid="video-title" /></Field>
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+        <label className="cursor-pointer rounded-md border border-dashed px-3 py-2 text-sm hover:bg-secondary" data-testid="video-upload">
+          {pct !== null ? `Uploading… ${pct}%` : "Upload video file (MP4, max 60 MB)"}
+          <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={upload} disabled={pct !== null} />
+        </label>
+        {f.home_video_path && <span className="text-xs text-muted-foreground" data-testid="video-file-set">Uploaded video is set</span>}
+        {f.home_video_path && <Button size="sm" variant="ghost" onClick={() => setF({ ...f, home_video_path: "" })} data-testid="video-remove">Remove uploaded video</Button>}
+      </div>
+      <p className="text-xs text-muted-foreground sm:col-span-2">Remember to press Save site content after changing the video.</p>
+    </div>
+  );
+}
+
 function SiteSettings() {
   const { loadSite } = useAuth();
   const { events } = useAdmin();
@@ -48,6 +87,13 @@ function SiteSettings() {
       <div className="grid gap-4 sm:grid-cols-2">
         <UrlUpload label="Logo" value={f.logo_url} onChange={(v) => setF({ ...f, logo_url: v })} testId="logo-upload" />
         <UrlUpload label="Home hero image" value={f.hero_image_url} onChange={(v) => setF({ ...f, hero_image_url: v })} testId="hero-upload" />
+      </div>
+      <VideoSettings f={f} setF={setF} />
+      <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2">
+        <p className="font-semibold sm:col-span-2">Emails sent by the app (SOS alerts, password reset codes)</p>
+        <Field label="Sender name"><Input value={f.email_from_name || ""} onChange={(e) => setF({ ...f, email_from_name: e.target.value })} placeholder="North East Riders Meet" data-testid="email-from-name" /></Field>
+        <Field label="Reply-to email (replies go here)"><Input type="email" value={f.email_reply_to || ""} onChange={(e) => setF({ ...f, email_reply_to: e.target.value })} placeholder="team@nerm.online" data-testid="email-reply-to" /></Field>
+        <p className="text-xs text-muted-foreground sm:col-span-2">Emails go out from the platform's secure sending address with this sender name; riders' replies reach the reply-to email.</p>
       </div>
       <Button onClick={save} data-testid="settings-save">Save site content</Button>
     </div>

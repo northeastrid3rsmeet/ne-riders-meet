@@ -6,6 +6,7 @@ import { api, fmtDate, inr, publicFile } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { QuickActions, ZoneCard } from "@/components/RiderTools";
+import { HomeVideo } from "@/components/HomeVideo";
 
 const STEPS = [
   { icon: IdCard, title: "Create your permanent profile", text: "One NERM Rider ID for life – your details, bikes, club and emergency contacts." },
@@ -80,11 +81,18 @@ export default function Landing() {
                 <Link to="/help">How it works</Link>
               </Button>
             </div>
+            {ev?.host_logo_path && (
+              <div className="rise rise-3 mt-6 flex items-center gap-3" data-testid="hero-host">
+                <img src={publicFile(ev.host_logo_path)} alt={ev.host_club || "Host club"} className="h-16 w-16 rounded-full border-2 border-[var(--mustard)] bg-white object-contain p-1" data-testid="hero-host-logo" />
+                <div><p className="text-xs uppercase tracking-[0.2em] text-[var(--mustard)]">Hosted by</p><p className="font-semibold">{ev.host_club || "Host club"}</p></div>
+              </div>
+            )}
           </div>
           {ev && <EventCard ev={ev} />}
         </div>
         <div className="tribal-band relative" />
       </section>
+      <HomeVideo s={s} />
 
       {stats.length > 0 && (
         <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">

@@ -77,6 +77,14 @@ def has_role(user: dict, *roles: str) -> bool:
     return "super_admin" in r or bool(r.intersection(roles))
 
 
+def mod_clubs(user: dict) -> list:
+    return (user.get("club_scope") or []) if "club_moderator" in (user.get("roles") or []) else []
+
+
+def spoc_states(user: dict) -> list:
+    return (user.get("state_scope") or []) if "state_spoc" in (user.get("roles") or []) else []
+
+
 def is_staff(user: dict) -> bool:
     return bool(user.get("roles"))
 

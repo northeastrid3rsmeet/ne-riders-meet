@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
-from core import (NO_ID, SUPER_ADMIN_EMAILS, audit, current_user, db, has_role, hash_pw, is_staff, make_token,
+from core import (NO_ID, SUPER_ADMIN_EMAILS, audit, current_user, db, has_role, hash_pw, is_staff, make_token, mod_clubs,
                   new_id, next_seq, now, now_iso, public_user, user_from_auth, verify_pw)
 from logic import (ACTIVE_REG, ATTENDED, eligible_phase, event_or_404, expire_overdue, has_cap, profile_missing, push_history,
                    rand_code, recalc_amount, refresh_booking, usage)
@@ -389,7 +389,7 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     club = None
     if body.booking_type == "club":
         club = await db.clubs.find_one({"id": body.club_id}, {"_id": 0})
-        if not club or not (has_role(user, "registration_admin") or body.club_id in (user.get("club_scope") or [])):
+        if not club or not (has_role(user, "registration_admin") or body.club_id in mod_clubs(user)):
             raise HTTPException(403, "Only the club's moderator can make a club booking")
     packages = {p["id"]: p for p in await db.packages.find({"event_id": event_id, "active": True}, {"_id": 0}).to_list(50)}
     phases = await db.phases.find({"event_id": event_id}, {"_id": 0}).to_list(20)

@@ -295,7 +295,20 @@ async def approve_transfer(tr: dict, body: dict, user: dict):
         raise HTTPException(400, f"{t['name']} is already registered for this event")
     if not res.modified_count:
         raise HTTPException(400, "The registration changed while approving; please refresh and try again")
-    r["code"] = new_code
+    try:
+        return await finish_transfer(tr, r, t, new_code, body, user)
+    except Exception:
+        await db.registrations.update_one({"id": r["id"], "rider_id": t["id"]}, {"$set": {k: r.get(k) for k in REG_SWAP}})
+        raise
+
+
+REG_SWAP = ["code", "rider_id", "rider_code", "rider_name", "state_id", "club_id", "club_name", "club_type", "active_key",
+            "pass_token", "pass_status", "transferred_from"]
+
+
+async def finish_transfer(tr: dict, r: dict, t: dict, new_code: str, body: dict, user: dict):
+    tid = tr["id"]
+    r = {**r, "code": new_code}
     await db.bookings.update_one({"id": r["booking_id"]}, {"$addToSet": {"rider_ids": t["id"]}, "$push": {"history": {
         "at": now_iso(), "status": "transferred", "note": f"Slot transferred from {tr['from_name']} to {t['name']} (new ID {new_code})", "by": user["name"]}}})
     b = await db.bookings.find_one({"id": r["booking_id"]}, {"_id": 0, "created_by": 1})

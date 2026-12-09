@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Bell as BellIcon, Bike, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, Radar, Route, ScanLine, Ticket, User, Users } from "lucide-react";
-import { SosFab } from "@/components/RiderTools";
+import { MySos, SosFab } from "@/components/RiderTools";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Logo } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -161,6 +161,7 @@ export default function SiteLayout() {
   return (
     <div className="flex min-h-screen flex-col">
       <TopNav />
+      <MySos />
       <main className="flex-1"><Outlet /></main>
       <SosFab />
       <Footer />

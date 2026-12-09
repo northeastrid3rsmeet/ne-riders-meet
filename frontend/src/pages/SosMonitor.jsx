@@ -46,6 +46,7 @@ export default function SosMonitor() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <PageHeader title="SOS Monitor" sub="Emergency alerts from riders. Refreshes every 20 seconds." />
+      {err && <div className="mb-4 rounded-md border border-[#f6cccc] bg-[#fef2f2] p-3 text-sm font-medium text-[#991b1b]" data-testid="sos-offline">Connection lost – new alerts may be missing. Retrying every 20 seconds… ({err})</div>}
       <p className="mb-3 text-sm font-semibold" data-testid="sos-open-count">{open.length} active alert{open.length === 1 ? "" : "s"}</p>
       {!items.length ? <Empty title="No SOS alerts" text="Riders are safe. Alerts appear here instantly." /> : <div className="space-y-3">{items.map((s) => <SosRow key={s.id} s={s} reload={load} />)}</div>}
     </div>

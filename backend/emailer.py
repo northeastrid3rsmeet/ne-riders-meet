@@ -4,12 +4,12 @@ import os
 import httpx
 from fastapi import HTTPException
 
+from core import db
 from email_guard import _assert_safe_email
 
 logger = logging.getLogger(__name__)
 EMAIL_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
 EMAIL_FROM_NAME = "North East Riders Meet"
-EMAIL_REPLY_TO = None
 BILLING_CODES = ("insufficient_credits", "integration_disabled", "daily_limit_reached")
 
 
@@ -18,9 +18,10 @@ async def send_email(*, to: list[str], subject: str, html: str, idempotency_key:
     key = os.environ.get("EMERGENT_EMAIL_KEY")
     if not key:
         raise HTTPException(503, "Email is not configured yet")
-    payload = {"to": to, "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
-    if EMAIL_REPLY_TO:
-        payload["contact_email"] = EMAIL_REPLY_TO
+    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "email_from_name": 1, "email_reply_to": 1}) or {}
+    payload = {"to": to, "subject": subject, "html": html, "from_name": (s.get("email_from_name") or EMAIL_FROM_NAME).strip()[:60]}
+    if (s.get("email_reply_to") or "").strip():
+        payload["contact_email"] = s["email_reply_to"].strip()
     if idempotency_key:
         payload["idempotency_key"] = idempotency_key
     async with httpx.AsyncClient(timeout=30) as client:

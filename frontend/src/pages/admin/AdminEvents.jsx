@@ -156,6 +156,8 @@ export default function AdminEvents() {
           <TabsContent value="details" className="mt-0 space-y-4">
             <FormGrid spec={DETAILS} value={form} onChange={setForm} />
             <ImageUpload label="Event banner" path={form.banner_path} purpose="event_banner" onUploaded={(p) => setForm({ ...form, banner_path: p })} testId="event-banner-upload" />
+            <ImageUpload label="Host club logo (shown next to Register on the home page)" path={form.host_logo_path} purpose="club_logo" onUploaded={(p) => setForm({ ...form, host_logo_path: p })} testId="event-host-logo-upload" />
+            <Field label="Host club name"><Input value={form.host_club || ""} onChange={(e) => setForm({ ...form, host_club: e.target.value })} data-testid="event-host-club" /></Field>
           </TabsContent>
           <TabsContent value="payment" className="mt-0 space-y-4">
             <FormGrid spec={PAYMENT} value={form} onChange={setForm} />

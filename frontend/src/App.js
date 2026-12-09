@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from "@/context/AuthContext";
 import SiteLayout from "@/components/SiteLayout";
 import { Spinner } from "@/components/common";
 import Landing from "@/pages/Landing";
-import { Login, Signup } from "@/pages/Auth";
+import { ForgotPassword, Login, Signup } from "@/pages/Auth";
 import Profile from "@/pages/Profile";
 import DigitalId from "@/pages/DigitalId";
 import Register from "@/pages/Register";
@@ -47,6 +47,7 @@ export default function App() {
           <Route element={<SiteLayout />}>
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Guest><Login /></Guest>} />
+            <Route path="/forgot-password" element={<Guest><ForgotPassword /></Guest>} />
             <Route path="/signup" element={<Guest><Signup /></Guest>} />
             <Route path="/help" element={<Help />} />
             <Route path="/help/:slug" element={<HelpArticle />} />

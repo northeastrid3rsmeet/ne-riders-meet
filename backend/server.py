@@ -57,6 +57,8 @@ INDEXES: dict[str, list[IndexModel]] = {
     "transfers": [IndexModel([("registration_id", ASCENDING), ("status", ASCENDING)], name="reg_status"),
                   IndexModel([("registration_id", ASCENDING)], name="one_pending", unique=True,
                              partialFilterExpression={"status": "pending"})],
+    "password_resets": [IndexModel([("email", ASCENDING)], name="email", unique=True)],
+    "video_chunks": [IndexModel([("upload_id", ASCENDING), ("index", ASCENDING)], name="chunk", unique=True)],
     "rides": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("ride_date", ASCENDING)], name="date")],
     "sos": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("created_at", DESCENDING)], name="time"),
             IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
@@ -173,9 +175,11 @@ async def seed() -> None:
              for i, s in enumerate(await db.states.find({"code": {"$ne": "OT"}}, {"_id": 0}).to_list(20))])
     await db.registrations.update_many({"active_key": {"$exists": False}, "status": {"$in": ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED", "CHECKED_IN"]}},
                                        [{"$set": {"active_key": {"$concat": ["$event_id", ":", "$rider_id"]}}}])
-    if not await db.editions.count_documents({}):
-        await db.editions.insert_many([{"id": new_id(), "year": y, "edition": n, "venue": v, "host_club": h, "notes": t}
-                                       for n, (y, v, h, t) in enumerate(NERM_EDITIONS, 1)])
+    have = {e["year"] for e in await db.editions.find({}, {"_id": 0, "year": 1}).to_list(200)}
+    missing = [{"id": new_id(), "year": y, "edition": n, "venue": v, "host_club": h, "notes": t}
+               for n, (y, v, h, t) in enumerate(NERM_EDITIONS, 1) if y not in have]
+    if missing:
+        await db.editions.insert_many(missing)
     await db.settings.update_one({"id": "site", "stats_text": {"$exists": False}}, {"$set": {
         "stats_text": "16 | Editions through 2026\n3500+ | Recent peak participation\n8 | North Eastern states\nPan-India | Rider brotherhood"}})
     s = await db.settings.find_one({"id": "site"}, {"_id": 0, "about_text": 1})
@@ -196,7 +200,7 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 @app.on_event("startup")
 async def startup():
     await seed()
-    app.state.index_task = asyncio.create_task(ensure_indexes())
+    await ensure_indexes()
 
 
 @app.on_event("shutdown")

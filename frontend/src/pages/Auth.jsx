@@ -21,6 +21,49 @@ function AuthShell({ title, sub, children }) {
   );
 }
 
+export function ForgotPassword() {
+  const nav = useNavigate();
+  const [step, setStep] = useState(1);
+  const [f, setF] = useState({ email: "", code: "", new_password: "", confirm: "" });
+  const [cap, setCap] = useState({});
+  const [reload, setReload] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const onCap = useCallback((c) => setCap(c), []);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const request = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { const r = await api.post("/auth/forgot-password", { email: f.email, ...cap }); toast.success(r.data.message); setStep(2); }
+    catch (err) { toast.error(errMsg(err)); setReload((x) => x + 1); } finally { setBusy(false); }
+  };
+  const reset = async (e) => {
+    e.preventDefault();
+    if (f.new_password !== f.confirm) { toast.error("Passwords do not match"); return; }
+    setBusy(true);
+    try { await api.post("/auth/reset-password", { email: f.email, code: f.code, new_password: f.new_password }); toast.success("Password changed – please log in"); nav("/login"); }
+    catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
+  };
+  return (
+    <AuthShell title="Reset your password" sub={step === 1 ? "We'll email you a 6-digit code" : `Enter the code sent to ${f.email}`}>
+      {step === 1 ? (
+        <form onSubmit={request} className="space-y-4" data-testid="forgot-form">
+          <Field label="Email on your rider profile" id="fe"><Input id="fe" type="email" value={f.email} onChange={set("email")} required data-testid="forgot-email-input" /></Field>
+          <Captcha onChange={onCap} reloadKey={reload} />
+          <Button type="submit" className="w-full" disabled={busy} data-testid="forgot-send-code">{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send code</Button>
+        </form>
+      ) : (
+        <form onSubmit={reset} className="space-y-4" data-testid="reset-form">
+          <Field label="6-digit code" id="fc"><Input id="fc" inputMode="numeric" pattern="\d{6}" maxLength={6} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.replace(/\D/g, "") })} required className="tnum text-center text-xl tracking-[0.5em]" data-testid="reset-code-input" /></Field>
+          <Field label="New password" id="fp" hint="At least 8 characters"><Input id="fp" type="password" minLength={8} value={f.new_password} onChange={set("new_password")} required data-testid="reset-password-input" /></Field>
+          <Field label="Confirm new password" id="fp2"><Input id="fp2" type="password" value={f.confirm} onChange={set("confirm")} required data-testid="reset-confirm-input" /></Field>
+          <Button type="submit" className="w-full" disabled={busy} data-testid="reset-submit">{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Set new password</Button>
+          <button type="button" onClick={() => { setStep(1); setReload((x) => x + 1); }} className="w-full text-center text-sm text-primary hover:underline" data-testid="reset-resend">Didn't get it? Send a new code</button>
+        </form>
+      )}
+      <p className="mt-4 text-center text-sm text-muted-foreground"><Link to="/login" className="font-medium text-primary hover:underline">Back to login</Link></p>
+    </AuthShell>
+  );
+}
+
 export function Login() {
   const { signIn } = useAuth();
   const nav = useNavigate();
@@ -59,7 +102,7 @@ export function Login() {
           {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Log in
         </Button>
         <p className="text-center text-sm text-muted-foreground">New rider? <Link to="/signup" className="font-medium text-primary hover:underline" data-testid="goto-signup">Create your profile</Link></p>
-        <p className="text-center text-xs text-muted-foreground">Forgot your password? Contact the NERM team – an admin can reset it for you.</p>
+        <p className="text-center text-sm"><Link to="/forgot-password" className="font-medium text-primary hover:underline" data-testid="goto-forgot-password">Forgot your password?</Link></p>
       </form>
     </AuthShell>
   );
