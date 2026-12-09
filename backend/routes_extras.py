@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import logging
+import re
 import secrets
 from datetime import timedelta
 from html import escape
@@ -16,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from core import audit, current_user, db, has_role, hash_pw, new_id, now, now_iso, require, user_from_auth, verify_pw
 from emailer import EMAIL_FROM_NAME, _is_test, send_email
 from gmail_sender import bounced_recipients
+from notify_mail import deliver
 from routes_public import check_captcha
 from storage import APP_NAME, get_object, put_object
 
@@ -219,14 +221,14 @@ async def email_sos(s: dict, emails: list[str]):
     except Exception as exc:
         logger.warning("SOS email failed: %s", exc)
         status = "failed"
-    upd = {"email_status": status}
+    upd = {"email_status": status, "email_to": [e for e in emails if not _is_test(e)]}
+    cond = {"id": s["id"], "updates": s.get("updates", 0)}
     if ref and ref.startswith("gmail:"):
-        upd |= {"email_via": "gmail", "email_to": [e for e in emails if not _is_test(e)]}
-        await db.sos.update_one({"id": s["id"]}, {"$set": upd, "$addToSet": {"email_threads": ref.split(":")[2]}})
-    else:
-        if ref:
-            upd["email_via"] = "backup"
-        await db.sos.update_one({"id": s["id"]}, {"$set": upd})
+        upd["email_via"] = "gmail"
+        await db.sos.update_one({"id": s["id"]}, {"$addToSet": {"email_threads": ref.split(":")[2]}})
+    elif ref:
+        upd["email_via"] = "backup"
+    await db.sos.update_one(cond, {"$set": upd})
     return status
 
 
@@ -240,13 +242,15 @@ async def check_bounces(s: dict) -> dict:
             failed |= set(await bounced_recipients(th, s.get("email_to") or []))
     except Exception as exc:
         logger.warning("bounce check failed: %s", exc)
-        return s
+        await db.sos.update_one({"id": s["id"]}, {"$set": {"bounce_check_error": True}})
+        return {**s, "bounce_check_error": True}
     contacts = []
     for e in sorted(failed):
-        u = await db.users.find_one({"email": e}, {"_id": 0, "name": 1, "phone": 1}) or \
-            await db.support_contacts.find_one({"email": e}, {"_id": 0, "name": 1, "phone": 1}) or {}
+        rx = {"$regex": f"^{re.escape(e)}$", "$options": "i"}
+        u = await db.users.find_one({"email": rx}, {"_id": 0, "name": 1, "phone": 1}) or \
+            await db.support_contacts.find_one({"email": rx}, {"_id": 0, "name": 1, "phone": 1}) or {}
         contacts.append({"email": e, "name": u.get("name"), "phone": u.get("phone")})
-    upd = {"bounced": contacts, "bounce_checked_at": now_iso()}
+    upd = {"bounced": contacts, "bounce_checked_at": now_iso(), "bounce_check_error": False}
     await db.sos.update_one({"id": s["id"]}, {"$set": upd})
     return {**s, **upd}
 
@@ -259,10 +263,13 @@ async def alert_staff(s: dict, user: dict, text: str) -> dict:
         await db.notifications.insert_many(notes)
     status = "none"
     if emails:
+        await db.sos.update_one({"id": s["id"]}, {"$set": {"email_status": "pending"}})
         task = asyncio.create_task(email_sos(s, emails))
         _bg.add(task)
         task.add_done_callback(_bg.discard)
         status = "pending"
+    else:
+        await db.sos.update_one({"id": s["id"]}, {"$set": {"email_status": "none"}})
     return {"notified": len(notes), "emailed": len(emails), "email_status": status}
 
 
@@ -522,6 +529,25 @@ async def home_video(v: str | None = None, range_header: str | None = Header(Non
     return Response(content=data, media_type=ct, headers=headers)
 
 
+# ---------- email outbox ----------
+@router.get("/admin/emails")
+async def email_outbox(status: str | None = None, user=Depends(require("registration_admin", "finance_admin"))):
+    logs = await db.email_log.find({"status": status} if status else {}, P).sort("created_at", -1).limit(300).to_list(300)
+    names = {u["id"]: u for u in await db.users.find({"id": {"$in": list({x["user_id"] for x in logs})}}, {"_id": 0, "id": 1, "name": 1, "rider_code": 1}).to_list(300)}
+    counts = {r["_id"]: r["n"] for r in await db.email_log.aggregate([{"$group": {"_id": "$status", "n": {"$sum": 1}}}]).to_list(10)}
+    return {"counts": counts, "items": [{**x, "rider_name": names.get(x["user_id"], {}).get("name"), "rider_code": names.get(x["user_id"], {}).get("rider_code")} for x in logs]}
+
+
+@router.post("/admin/emails/{lid}/resend")
+async def email_resend(lid: str, user=Depends(require("registration_admin", "finance_admin"))):
+    claim = await db.email_log.update_one({"id": lid, "status": "failed"}, {"$set": {"status": "queued"}})
+    if not claim.modified_count:
+        raise HTTPException(400, "Only failed emails can be resent")
+    res = await deliver(lid)
+    await audit(user, "email.resent", "email", lid)
+    return res
+
+
 # ---------- account deletion ----------
 OPEN_REG = ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED"]
 
@@ -533,7 +559,8 @@ async def anonymize(uid: str, actor: dict):
     if "super_admin" in (u.get("roles") or []):
         raise HTTPException(400, "A super admin account cannot be deleted")
     today = now().date().isoformat()
-    past = [e["id"] for e in await db.events.find({"$or": [{"end_date": {"$gt": "", "$lt": today}}, {"status": {"$in": ["completed", "archived"]}}]}, {"_id": 0, "id": 1}).to_list(500)]
+    past = [e["id"] for e in await db.events.find({"$or": [{"end_date": {"$gt": "", "$lt": today}}, {"status": {"$in": ["completed", "archived"]}},
+                                                       {"end_date": {"$in": [None, ""]}, "start_date": {"$gt": "", "$lt": today}}]}, {"_id": 0, "id": 1}).to_list(500)]
     if await db.registrations.find_one({"rider_id": uid, "status": {"$in": OPEN_REG}, "event_id": {"$nin": past}}):
         raise HTTPException(400, "This rider has an active NERM registration. Cancel or transfer it before deleting the account.")
     await db.users.replace_one({"id": uid}, {

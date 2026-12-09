@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, Bike, Download, Loader2, LocateFixed, MapPin, Radar, Share, Users } from "lucide-react";
@@ -83,7 +83,11 @@ export function SosDialog({ open, setOpen }) {
       setOpen(false); setMsg("");
       const pos = await posP;
       if (pos) {
-        try { await api.post(`/sos/${r.id}/location`, pos); toast.success("Your location was added to the SOS"); }
+        try {
+          const l = (await api.post(`/sos/${r.id}/location`, pos)).data;
+          if (l.notified || ["sent", "pending"].includes(l.email_status)) toast.success("Your location was added to the SOS and the team was alerted");
+          else toast.warning("Location saved, but no team member could be alerted again. Please call 112 or your club directly.", { duration: 10000 });
+        }
         catch { toast.error("Couldn't add your location – tap 'Share location' on the SOS banner", { duration: 10000 }); }
         window.dispatchEvent(new Event("nerm-sos"));
       }
@@ -111,11 +115,19 @@ export function MySos() {
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState(() => sessionStorage.getItem("nerm_sos_dismissed") || "");
   const uid = user?.id;
-  const load = useCallback(() => api.get("/sos/mine").then((r) => {
-    const hour = new Date(Date.now() - 3600000).toISOString();
-    setS(r.data.find((x) => x.status !== "resolved") || r.data.find((x) => x.status === "resolved" && (x.resolved_at || "") > hour) || null);
-    setOffline(false);
-  }).catch(() => setOffline(true)), []);
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
+  const load = useCallback(() => {
+    const asked = uidRef.current;
+    return api.get("/sos/mine").then((r) => {
+      if (asked !== uidRef.current) return;
+      const hour = new Date(Date.now() - 3600000).toISOString();
+      const active = r.data.find((x) => x.status !== "resolved");
+      if (active) sessionStorage.setItem("nerm_sos_active", asked); else sessionStorage.removeItem("nerm_sos_active");
+      setS(active || r.data.find((x) => x.status === "resolved" && (x.resolved_at || "") > hour) || null);
+      setOffline(false);
+    }).catch(() => { if (asked === uidRef.current) setOffline(true); });
+  }, []);
   useEffect(() => {
     setS(null); setOffline(false);
     if (!uid) return undefined;
@@ -124,6 +136,9 @@ export function MySos() {
     window.addEventListener("nerm-sos", load);
     return () => { clearInterval(t); window.removeEventListener("nerm-sos", load); };
   }, [uid, load]);
+  if (user && !s && offline && sessionStorage.getItem("nerm_sos_active") === uid) return (
+    <div className="bg-[#b91c1c] px-4 py-2 text-center text-sm font-semibold text-white" data-testid="my-sos-offline">Connection lost – can't show your SOS status. Retrying… If in danger, call 112.</div>
+  );
   if (!user || !s || dismissed === s.id) return null;
   const sent = new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   if (s.status === "resolved") {
@@ -139,7 +154,7 @@ export function MySos() {
     setBusy(true);
     try {
       const r = (await api.post(`/sos/${s.id}/location`, await getPosition())).data;
-      if (r.notified || r.email_status === "sent") toast.success(`Location shared: ${r.notified} team member${r.notified === 1 ? "" : "s"} alerted${r.email_status === "failed" ? ", email failed" : ""}`);
+      if (r.notified || ["sent", "pending"].includes(r.email_status)) toast.success(`Location shared: ${r.notified} team member${r.notified === 1 ? "" : "s"} alerted${r.email_status === "pending" ? ", email being sent" : ""}`);
       else toast.error("Location saved but no team member could be alerted. Please call 112 or your club directly.");
       load();
     } catch (e) { toast.error(e.response ? errMsg(e) : e.message); } finally { setBusy(false); }

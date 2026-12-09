@@ -11,6 +11,7 @@ from core import client, db, new_id, now_iso
 from routes_admin import router as admin_router
 from routes_community import router as community_router
 from routes_extras import router as extras_router
+from notify_mail import resume_queued
 from routes_public import router as public_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -58,6 +59,9 @@ INDEXES: dict[str, list[IndexModel]] = {
                   IndexModel([("registration_id", ASCENDING)], name="one_pending", unique=True,
                              partialFilterExpression={"status": "pending"})],
     "password_resets": [IndexModel([("email", ASCENDING)], name="email", unique=True)],
+    "email_log": [IndexModel([("kind", ASCENDING), ("ref", ASCENDING), ("user_id", ASCENDING)], name="once", unique=True),
+                  IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_time")],
+    "support_contacts": [IndexModel([("email", ASCENDING)], name="email")],
     "video_chunks": [IndexModel([("upload_id", ASCENDING), ("index", ASCENDING)], name="chunk", unique=True)],
     "rides": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("ride_date", ASCENDING)], name="date")],
     "sos": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("created_at", DESCENDING)], name="time"),
@@ -202,11 +206,12 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 async def startup():
     await seed()
     await ensure_indexes()
+    app.state.resume_task = asyncio.create_task(resume_queued())
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    app.state.index_task.cancel()
+    app.state.resume_task.cancel()
     with suppress(asyncio.CancelledError):
-        await app.state.index_task
+        await app.state.resume_task
     client.close()

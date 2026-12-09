@@ -479,7 +479,7 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     await push_history(booking_id, "submitted", f"Booking submitted for {len(prepared)} rider(s)", user)
     await audit(user, "booking.created", "booking", booking_id, after={"ref": booking["ref"], "riders": codes})
     await refresh_booking(booking_id, user)
-    for reg in await db.registrations.find({"booking_id": booking_id, "status": "VERIFIED"}, {"_id": 0}).to_list(100):
+    for reg in await db.registrations.find({"booking_id": booking_id, "status": {"$in": ["VERIFIED", "CONFIRMED"]}}, {"_id": 0}).to_list(100):
         await registration_verified(reg)
     return await booking_detail(booking_id, user)
 

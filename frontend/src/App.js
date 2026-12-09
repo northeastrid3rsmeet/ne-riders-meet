@@ -12,6 +12,7 @@ import { BookingDetail, Bookings } from "@/pages/Bookings";
 import { Help, HelpArticle } from "@/pages/Public";
 import { ClubDetail, Clubs } from "@/pages/ClubsPages";
 import AdminSupport, { AdminTransfers } from "@/pages/admin/AdminCommunity";
+import AdminEmails from "@/pages/admin/AdminEmails";
 import AdminLayout from "@/pages/admin/AdminLayout";
 import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminRegistrations from "@/pages/admin/AdminRegistrations";
@@ -72,6 +73,7 @@ export default function App() {
               <Route path="members" element={<AdminMembers />} />
               <Route path="content" element={<AdminContent />} />
               <Route path="transfers" element={<AdminTransfers />} />
+              <Route path="emails" element={<AdminEmails />} />
               <Route path="support" element={<AdminSupport />} />
               <Route path="reports" element={<AdminReports />} />
               <Route path="audit" element={<AdminAudit />} />

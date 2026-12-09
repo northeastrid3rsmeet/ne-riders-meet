@@ -186,6 +186,8 @@ async def override(reg_id: str, body: OverrideIn, user=Depends(REG_ADMIN)):
     await db.registrations.update_one({"id": reg_id}, {"$set": upd, **({"$unset": unset} if unset else {})})
     await recalc_amount(r["booking_id"])
     await refresh_booking(r["booking_id"], user)
+    if body.status in ("VERIFIED", "CONFIRMED"):
+        await registration_verified({**r, **upd})
     await push_history(r["booking_id"], body.status.lower(), f"Admin override for {r['rider_name']}: {body.reason}", user)
     await audit(user, "registration.override", "registration", reg_id, before={"status": r["status"]},
                 after={k: v for k, v in upd.items() if k != "pass_token"}, reason=body.reason)

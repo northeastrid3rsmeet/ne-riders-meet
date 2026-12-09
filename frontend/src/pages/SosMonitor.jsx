@@ -30,6 +30,8 @@ function SosRow({ s, reload }) {
           Email: {{ sent: `sent${s.email_via === "gmail" ? " from the NERM Gmail" : s.email_via === "backup" ? " from the backup address" : ""}`, failed: "could not be sent", pending: "sending…", none: "no email recipients" }[s.email_status] || "—"}
           {s.email_to?.length ? ` to ${s.email_to.length} responder${s.email_to.length === 1 ? "" : "s"}` : ""}
         </p>
+        {s.email_via === "backup" && s.email_status === "sent" && <p className="text-xs text-[#854d0e] sm:col-span-2" data-testid={`sos-backup-${s.id}`}>Sent from the backup address – bounces can't be tracked for it. Phone responders if you're unsure they got it.</p>}
+        {s.bounce_check_error && <p className="text-xs text-[#854d0e] sm:col-span-2" data-testid={`sos-bounce-error-${s.id}`}>Couldn't check for bounced emails right now (Gmail unavailable). Retrying automatically.</p>}
         {s.bounced?.length > 0 && (
           <div className="rounded-md border border-[#f6cccc] bg-[#fef2f2] p-3 text-sm text-[#991b1b] sm:col-span-2" data-testid={`sos-bounced-${s.id}`}>
             <p className="font-semibold">Email bounced – phone these responders:</p>
