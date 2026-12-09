@@ -57,6 +57,20 @@ async def resume_queued() -> None:
 
 
 async def registration_verified(r: dict):
+    try:
+        await _registration_verified(r)
+    except Exception as exc:
+        logger.error("could not queue registration email: %s", exc)
+
+
+async def payment_verified(booking_id: str):
+    try:
+        await _payment_verified(booking_id)
+    except Exception as exc:
+        logger.error("could not queue payment email: %s", exc)
+
+
+async def _registration_verified(r: dict):
     b = await db.bookings.find_one({"id": r["booking_id"]}, P) or {}
     ev = await db.events.find_one({"id": r["event_id"]}, {"_id": 0, "title": 1}) or {}
     title = ev.get("title", "NERM")
@@ -79,7 +93,7 @@ async def registration_verified(r: dict):
                     [f"All riders in booking {b['ref']} for {title} are verified.", "Please pay and upload the payment proof in the app before the payment window closes."])
 
 
-async def payment_verified(booking_id: str):
+async def _payment_verified(booking_id: str):
     b = await db.bookings.find_one({"id": booking_id}, {"_id": 0, "ref": 1, "created_by": 1, "event_id": 1})
     ev = await db.events.find_one({"id": b["event_id"]}, {"_id": 0, "title": 1}) or {}
     regs = await db.registrations.find({"booking_id": booking_id, "status": "CONFIRMED"}, {"_id": 0, "rider_id": 1, "code": 1, "rider_name": 1}).to_list(500)

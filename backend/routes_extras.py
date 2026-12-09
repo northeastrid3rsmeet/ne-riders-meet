@@ -559,8 +559,8 @@ async def anonymize(uid: str, actor: dict):
     if "super_admin" in (u.get("roles") or []):
         raise HTTPException(400, "A super admin account cannot be deleted")
     today = now().date().isoformat()
-    past = [e["id"] for e in await db.events.find({"$or": [{"end_date": {"$gt": "", "$lt": today}}, {"status": {"$in": ["completed", "archived"]}},
-                                                       {"end_date": {"$in": [None, ""]}, "start_date": {"$gt": "", "$lt": today}}]}, {"_id": 0, "id": 1}).to_list(500)]
+    past = [e["id"] for e in await db.events.find({"$or": [{"end_date": {"$gt": "", "$lt": today}}, {"status": {"$in": ["completed", "archived"]}}]},
+                                                {"_id": 0, "id": 1}).to_list(500)]
     if await db.registrations.find_one({"rider_id": uid, "status": {"$in": OPEN_REG}, "event_id": {"$nin": past}}):
         raise HTTPException(400, "This rider has an active NERM registration. Cancel or transfer it before deleting the account.")
     await db.users.replace_one({"id": uid}, {
@@ -572,6 +572,7 @@ async def anonymize(uid: str, actor: dict):
     await db.files.update_many({"owner_id": uid, "purpose": "profile_photo"}, {"$set": {"is_deleted": True}})
     await db.rides.update_many({}, {"$pull": {"participants": {"id": uid}}})
     await db.password_resets.delete_many({"email": u["email"]})
+    await db.email_log.update_many({"user_id": uid}, {"$set": {"lines": [], "to": None, "anonymized": True}})
     await audit(actor, "user.deleted", "user", uid, reason="account deletion")
 
 

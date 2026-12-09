@@ -54,5 +54,11 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Backlog (iteration 7): backup-sender bounce tracking, bounce-check error shown in monitor, case-insensitive contact lookup, override-approval emails, per-update email status, email retry/outbox, group booking pay-now email to creator, free auto-confirmed wording, dedupe approval emails, SOS banner shared-device/offline polish.
 
 
+## 2026-12-09 (round 7)
+- Email outbox (/admin/emails): every confirmation email with status, via, error, attempts, filters and Resend for failed (registration_admin, finance_admin). email_log is a durable queue with unique (kind, ref, user_id), resumed on startup.
+- Fixes: backup-sender note + bounce-check error in SOS Monitor, case-insensitive responder lookup, override approvals email, SOS email status per update + 'none' persisted, group booking owner pay_now email, free bookings 'confirmed' email, SOS banner shared-device guard + offline banner after reload, email failures never break booking/approval, account deletion only treats ended/completed events as past (events without dates must be marked completed), deleted riders anonymized in outbox, shutdown handler fixed.
+- Backlog (iteration 8): bounce tracking for backup sends/legacy alerts, tie bounces to a specific SOS message, monitor speed during slow Gmail, re-approval email after rejection, resend history, outbox auto-refresh & amount in pay email, indexes for email_log id/created_at.
+
+
 
 
