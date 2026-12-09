@@ -1,0 +1,118 @@
+{
+  "name": "NERM Online (North East Riders Meet)",
+  "description": "Rider community, permanent profile & yearly event registration portal; riders on mobile, admins on desktop",
+  "build_now": "Complete rider workflow from profile & ID card to yearly registration, UPI UTR upload, admin verification queue, and digital QR gate pass.",
+  "tokens": {
+    "colors": {
+      "primary": "#c8521a",
+      "on-primary": "#ffffff",
+      "primary-container": "#fef0e7",
+      "on-primary-container": "#7c2d08",
+      "background": "#faf8f5",
+      "surface": "#ffffff",
+      "surface-container": "#f2eee7",
+      "on-surface": "#231f1d",
+      "on-surface-variant": "#6b625b",
+      "outline": "#8a7e75",
+      "outline-variant": "#ded7cd",
+      "error": "#b91c1c",
+      "on-error": "#ffffff",
+      "error-container": "#fef2f2",
+      "on-error-container": "#991b1b",
+      "success-container": "#edf7ed",
+      "on-success-container": "#1e4620",
+      "warning-container": "#fffbeb",
+      "on-warning-container": "#854d0e",
+      "info-container": "#eff6ff",
+      "on-info-container": "#1e40af",
+      "chart-1": "#c8521a",
+      "chart-2": "#d97706",
+      "chart-3": "#3b6e44",
+      "chart-4": "#3a2312"
+    },
+    "typography": {
+      "headline-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "24px", "fontWeight": 600, "lineHeight": 1.25},
+      "headline-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.35},
+      "body-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.5},
+      "label-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "14px", "fontWeight": 500, "lineHeight": 1.4},
+      "label-md": {"fontFamily": "Plus Jakarta Sans", "fontSize": "12px", "fontWeight": 500, "lineHeight": 1.4},
+      "number-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "28px", "fontWeight": 600, "lineHeight": 1.2, "fontFeature": "tnum"},
+      "body-lg": {"fontFamily": "Plus Jakarta Sans", "fontSize": "16px", "fontWeight": 400, "lineHeight": 1.6},
+      "display-lg": {"fontFamily": "Cinzel", "fontSize": "36px", "fontWeight": 700, "lineHeight": 1.15}
+    },
+    "rounded": {"sm": "4px", "md": "8px", "lg": "12px", "full": "9999px"},
+    "spacing": {"base": "4px", "sm": "8px", "md": "16px", "lg": "24px", "xl": "32px", "control": "36px", "row": "44px", "content-max": "1280px"},
+    "components": {
+      "button-primary": {"backgroundColor": "{colors.primary}", "textColor": "{colors.on-primary}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "button-secondary": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "input": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "rounded": "{rounded.md}", "height": "{spacing.control}"},
+      "nav-item-active": {"backgroundColor": "{colors.primary-container}", "textColor": "{colors.on-primary-container}", "rounded": "{rounded.md}"},
+      "table-header": {"backgroundColor": "{colors.surface-container}", "textColor": "{colors.on-surface-variant}", "height": "40px"},
+      "table-row": {"backgroundColor": "{colors.surface}", "textColor": "{colors.on-surface}", "height": "{spacing.row}"},
+      "badge-status": {"backgroundColor": "{colors.success-container}", "textColor": "{colors.on-success-container}", "rounded": "{rounded.full}"}
+    }
+  },
+  "guidelines": {
+    "overview": [
+      "Category: logistics and event management; sub-category: touring motorcycle rally & rider registry.",
+      "Users and usage: motorcycle club members and solo riders on phones in transit or camps registering for yearly NERM rallies; club presidents verifying club riders; rally admins on laptops verifying bank/UPI transfers and check-in gate crew on phones scanning QR codes.",
+      "What suits it: mobile-first high tactile density, warm rugged palette, distinct status chips, fast tab navigation like bobmc.info, one-handed mobile payment proof uploads, and high-contrast digital passes.",
+      "Concept: The Rally Pass & Tribal Weave - terracotta clay, ochre trails and forest green mountains with geometric tribal-weave dividers (chevron/diamond motifs), inspired by North East India textile patterns and African earth tones requested by user.",
+      "User choices: African-inspired colour palette (burnt orange #c8521a, terracotta, golden ochre #d97706, mustard, deep chocolate brown #3a2312, earthy olive/forest green #3b6e44, geometric tribal borders). NERM official logo with tagline 'When we meet, we Grow'. Bank transfer / UPI manual verification only. BOBMC app layout inspiration.",
+      "This design is deliberate: its fonts, colours, flat surfaces, spacing and calm motion take precedence over generic visual defaults."
+    ],
+    "colors": [
+      "Burnt orange (#c8521a) primary inspired by terracotta trail dust; warm desert grey (#faf8f5 background, #f2eee7 container, #ded7cd border); deep chocolate (#3a2312) for rugged accents; forest green (#3b6e44) for confirmed badges; golden ochre (#d97706) for pending verifications.",
+      "The primary marks the main action, the selected item, links and focus; everything else stays neutral.",
+      "Statuses: Confirmed mapped to success; Payment Pending / Club Verification mapped to warning; Rejected / Cancelled mapped to error; Submitted / Under Review mapped to info; Draft mapped to neutral. Each shows its word in a pill of its container colour with on-container text, or beside a dot, the same colour everywhere."
+    ],
+    "typography": [
+      "Plus Jakarta Sans from Google Fonts at 400, 500 and 600 for all work screens: clean geometric humanist sans that maintains high legibility on outdoor mobile screens and tabular data. Cinzel for hero titles and wordmark to evoke commemorative rally badges.",
+      "Labels 12px in on-surface-variant, the smallest size used. Amounts, counts, times and prices in tabular figures, upright and right-aligned in tables; IDs and codes left-aligned. Sentence case."
+    ],
+    "layout": [
+      "Navigation: top bar with NERM logo and user quick actions; tabbed profile header for rider screens (Profile, Vehicles, Club, Past NERMs, Registrations) matching bobmc.info structure; dedicated admin sidebar with badge counters for verification queues.",
+      "Content up to 1280px with 24px gutters; each page header has its title on the left and its main button on the right; 4px spacing grid, 44px table rows, 16px card padding.",
+      "Breakpoints: desktop from 1024px; tablet 768 to 1023px; phone below 768px with bottom tab bar (Home, My Pass, Register, Profile, Admin) and sticky action bar on payment & verification screens, tables as stacked cards with 44px touch targets and no sideways scroll."
+    ],
+    "elevation_and_depth": [
+      "Flat: cards and tables have a 1px outline-variant border; one soft shadow only for menus, popovers and dialogs."
+    ],
+    "shapes": [
+      "8px corners on buttons, inputs and cards; 12px on dialogs; fully round for pills and avatars."
+    ],
+    "components": [
+      "States: hover tints the surface, focus shows a 2px primary ring, disabled is dimmed, and a working button shows a spinner.",
+      "Names (people, clients, products, records) show in full and wrap to two lines; IDs, codes, dates, phone numbers and amounts stay on one line in a column wide enough for them.",
+      "Tables: numbers and their header share one right edge; the header row spans the table and stays visible while scrolling; 1px row dividers; most urgent first.",
+      "Status pills fit their word on one line rather than a fixed width.",
+      "Inputs have a visible label above; search fields leave room for their icon; errors sit under the field and keep what was typed.",
+      "Filter bars hold search and up to two controls in one row; other filters sit in a Filters panel with removable chips.",
+      "Key numbers: one bordered row, label above the value, no icon circles or sparklines.",
+      "Charts: bars from zero, one series in the primary, up to six labels, none overlapping.",
+      "Icons from one line-icon set; on work screens, images only from the user, otherwise initials. Motion: 150ms colour and opacity changes on hover and focus; nothing moves on its own.",
+      "Signature: 1. NERM Permanent Rider Card: embossed-style digital card with Rider ID (NERM-2024-XXXX), blood group, club crest, emergency contact, QR code. 2. Tribal geometric band: delicate 6px repeating diamond/chevron border in terracotta & ochre separating hero and card sections. 3. Payment docket card: displays dynamic UPI QR code, bank account details, copyable IFSC, 15-minute hold timer, and file dropzone for transfer receipt."
+    ],
+    "dos_and_donts": [
+      "Do: one primary button per screen; empty states that say what belongs there, with a first action and the concept's small motif; Reset filters when nothing matches; 0 for zero, a dash for unknown; a screen-reader label on icon-only buttons; show prices in Indian Rupees (₹) with Indian digit grouping (e.g. ₹3,500).",
+      "Don't: cream or beige pages, gradients, glass or blur, small uppercase labels above headings, 01/02/03 section numbers, monospace labels, coloured card-edge stripes, cards inside cards, italic or serif numbers, emoji icons."
+    ]
+  },
+  "screens": [
+    "In build order; screen 1 is what the main user sees after signing in.",
+    "1. `/profile` Rider Hub: signed-in rider; answers 'What is my rider ID, registration status for current NERM, and profile details?'; permanent rider ID card preview with QR, quick registration status widget, tabs for Personal Details, Motorcycles, Club Affiliation, Past NERM Editions, and Documents; main action 'Register for NERM 2025'.",
+    "2. `/register-event` Event Registration Wizard: rider; answers 'How do I register myself or my group for this year's meet?'; 4-step wizard (Rider selection [Self/Pillion/Club group], Package/Accommodation selection, Emergency info & T-shirt size, Summary & total calculation); main action 'Proceed to Payment'.",
+    "3. `/payment/:regId` UPI & Bank Payment Desk: rider; answers 'Where do I transfer the registration fee and upload proof?'; order summary with countdown timer (15:00 min lock), prominent UPI QR code with VPA 'nerm.official@upi', NEFT/IMPS bank account table with one-click copy buttons, UTR / Transaction number input, file upload for payment screenshot; main action 'Submit Payment Proof'.",
+    "4. `/my-pass` Digital Rally Pass: verified rider; answers 'How do I gain entry at the rally checkpost and collect kit?'; full-screen responsive digital pass with high-contrast attendee QR code, registration number, t-shirt size, meal vouchers list, gate check-in status badge, and offline download/print button; main action 'Download PDF Pass'.",
+    "5. `/admin/verifications` Admin Verification Queue: rally administrator; answers 'Which registrations need club validation or payment approval?'; tabbed split queue ('Pending Payment Proof' and 'Pending Club Approval'), side-by-side transaction receipt image modal with UTR check against bank log, one-click 'Approve & Issue Pass' and 'Reject with Reason'; main action 'Approve Selected'.",
+    "6. `/admin/gate-scanner` Check-in Gate Scanner: volunteer / security; answers 'Is this pass valid and has the rider entered?'; camera QR viewfinder with manual search fallback, full-screen green verified / red duplicate card result with attendee photo, vehicle number, and 'Mark Admitted & Hand Kit' action; main action 'Scan Next Pass'."
+  ],
+  "first_run": [
+    "Demo data: 12 pre-seeded rider records across 4 prominent clubs (e.g., Guwahati Bulls MC, Shillong Thumpers, Arunachal Ryders, Northeast Brotherhood), 3 past NERM editions (NERM 2022 Cherrapunji, NERM 2023 Tawang, NERM 2024 Kohima), active edition NERM 2025 Ziro Valley with ₹3,500 standard rider fee and ₹2,800 pillion fee, 5 pending payment proofs with verifiable fake UTRs for quick admin testing.",
+    "The sign-in page shows the brand moment with the NERM logo, tagline 'When we meet, we Grow', email/password form, custom visual captcha widget, and quick demo role switch buttons (Rider, Club Admin, Super Admin)."
+  ],
+  "customer_pages": [
+    "Public Landing (`/`): Rider community and newcomers. The first screen shows the upcoming NERM 2025 Ziro Valley countdown, dates (Nov 7-9, 2025), location badge, event package inclusions (t-shirt, kit, meals, camping space), rules of the road, and primary 'Register Now' CTA.",
+    "Trust from checkable facts: Official NERM Secretariat address in Guwahati, WhatsApp rider helpline (+91 98640 12345), affiliation guidelines for BOBMC / recognized North East clubs, and organizer contact directory."
+  ]
+}

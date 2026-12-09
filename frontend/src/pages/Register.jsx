@@ -1,0 +1,178 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { Loader2, Plus, Search, Trash2, User, Users, UsersRound } from "lucide-react";
+import { api, errMsg, hasRole, inr } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { Empty, Field, PageHeader, Spinner } from "@/components/common";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+function PkgSelect({ packages, value, onChange, testId }) {
+  return (
+    <Select value={value || ""} onValueChange={onChange}>
+      <SelectTrigger className="w-full sm:w-72" data-testid={testId}><SelectValue placeholder="Choose accommodation" /></SelectTrigger>
+      <SelectContent>
+        {packages.map((p) => (
+          <SelectItem key={p.id} value={p.id} disabled={p.left === 0}>{p.name} · {inr(p.price)}{p.left !== null ? ` · ${p.left} left` : ""}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function RiderRow({ r, packages, onPkg, onRemove, i }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 sm:flex-row sm:items-center" data-testid={`booking-rider-${i}`}>
+      <div className="flex-1">
+        <p className="font-medium">{r.name}</p>
+        <p className="text-xs text-muted-foreground">{r.rider_code} · {r.club || "Independent"}</p>
+        {r.profile_missing?.length > 0 && <p className="mt-1 text-xs text-destructive">Profile incomplete: {r.profile_missing.join(", ")}</p>}
+      </div>
+      <PkgSelect packages={packages} value={r.package_id} onChange={onPkg} testId={`booking-rider-${i}-package`} />
+      {onRemove && <Button variant="ghost" size="icon" onClick={onRemove} aria-label="Remove rider" data-testid={`booking-rider-${i}-remove`}><Trash2 className="h-4 w-4 text-destructive" /></Button>}
+    </div>
+  );
+}
+
+function FriendAdder({ onAdd }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    if (!code.trim()) return;
+    setBusy(true);
+    try { onAdd((await api.get("/riders/lookup", { params: { code } })).data); setCode(""); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex gap-2">
+      <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Friend's Rider ID e.g. NERM-000123" data-testid="friend-code-input"
+        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} />
+      <Button type="button" variant="outline" onClick={add} disabled={busy} data-testid="friend-add-button">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}<span className="ml-1">Add</span>
+      </Button>
+    </div>
+  );
+}
+
+function ClubPicker({ user, packages, riders, setRiders, clubId, setClubId }) {
+  const [clubs, setClubs] = useState([]);
+  const [members, setMembers] = useState([]);
+  useEffect(() => { api.get("/admin/clubs/all").then((r) => setClubs(r.data.filter((c) => hasRole(user, "registration_admin") || user.club_scope?.includes(c.id)))); }, [user]);
+  useEffect(() => { if (clubId) api.get(`/admin/clubs/${clubId}/members`).then((r) => setMembers(r.data.filter((m) => m.club_status === "verified"))); }, [clubId]);
+  const toggle = (m, on) => setRiders(on ? [...riders, { id: m.id, rider_code: m.rider_code, name: m.name, club: clubs.find((c) => c.id === clubId)?.name, package_id: packages[0]?.id }] : riders.filter((r) => r.id !== m.id));
+  return (
+    <div className="space-y-4">
+      <Field label="Club">
+        <Select value={clubId || ""} onValueChange={(v) => { setClubId(v); setRiders([]); }}>
+          <SelectTrigger data-testid="club-booking-select"><SelectValue placeholder="Select your club" /></SelectTrigger>
+          <SelectContent>{clubs.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+        </Select>
+      </Field>
+      {clubId && (members.length ? (
+        <div className="grid max-h-72 gap-2 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
+          {members.map((m) => (
+            <label key={m.id} className="flex items-center gap-3 rounded-md p-2 hover:bg-secondary" data-testid={`club-member-${m.rider_code}`}>
+              <Checkbox checked={riders.some((r) => r.id === m.id)} onCheckedChange={(v) => toggle(m, !!v)} />
+              <span className="text-sm"><b>{m.name}</b> <span className="text-muted-foreground">{m.rider_code}</span></span>
+            </label>
+          ))}
+        </div>
+      ) : <p className="text-sm text-muted-foreground">No verified members in this club yet. Verify members from Admin → Clubs.</p>)}
+    </div>
+  );
+}
+
+export default function Register() {
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const [events, setEvents] = useState(null);
+  const [ev, setEv] = useState(null);
+  const [mode, setMode] = useState("self");
+  const [riders, setRiders] = useState([]);
+  const [clubId, setClubId] = useState("");
+  const [agree, setAgree] = useState({ rules: false, privacy: false });
+  const [busy, setBusy] = useState(false);
+  const [site, setSite] = useState({});
+  const isMod = hasRole(user, "registration_admin") || (user.roles?.includes("club_moderator") && user.club_scope?.length);
+
+  useEffect(() => {
+    api.get("/events").then((r) => setEvents(r.data.filter((e) => e.status === "open")));
+    api.get("/public/site").then((r) => setSite(r.data.settings));
+  }, []);
+  useEffect(() => { if (events?.length && !ev) api.get(`/events/${events[0].id}`).then((r) => setEv(r.data)); }, [events, ev]);
+  const me = useMemo(() => ({ id: user.id, rider_code: user.rider_code, name: user.name, club: null, profile_missing: user.profile_missing }), [user]);
+  useEffect(() => {
+    if (!ev) return;
+    setRiders(mode === "club" ? [] : [{ ...me, package_id: ev.packages[0]?.id }]);
+    setClubId("");
+  }, [mode, ev, me]);
+
+  if (!events) return <Spinner />;
+  if (!events.length) return <div className="mx-auto max-w-3xl px-4 py-12"><Empty title="Registration is not open right now" text="Check back soon – the NERM team will open registration for the next edition here." /></div>;
+  if (!ev) return <Spinner />;
+
+  const pkgById = Object.fromEntries(ev.packages.map((p) => [p.id, p]));
+  const total = riders.reduce((s, r) => s + Number(pkgById[r.package_id]?.price || 0), 0);
+  const setPkg = (i) => (v) => setRiders(riders.map((r, j) => (j === i ? { ...r, package_id: v } : r)));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post(`/events/${ev.id}/bookings`, {
+        booking_type: mode, club_id: mode === "club" ? clubId : null,
+        items: riders.map((x) => ({ rider_code: x.rider_code, package_id: x.package_id })),
+        rules_accepted: agree.rules, privacy_accepted: agree.privacy,
+      });
+      toast.success(`Booking ${r.data.ref} submitted`);
+      nav(`/bookings/${r.data.id}`);
+    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  const modes = [["self", "For myself", User], ["friends", "With friends", UsersRound], ...(isMod ? [["club", "Club booking (bulk)", Users]] : [])];
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <PageHeader title={`Register · ${ev.title}`} sub={`${ev.venue || "Venue TBA"} · Slots are held for ${ev.hold_hours || 48} hours once your payment window opens.`} />
+      {user.profile_missing?.length > 0 && (
+        <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-profile-warning">
+          Your profile is incomplete ({user.profile_missing.join(", ")}). <Link to="/profile?edit=1" className="font-semibold underline">Complete it first</Link>.
+        </div>
+      )}
+      <div className="grid gap-2 sm:grid-cols-3">
+        {modes.map(([k, label, Icon]) => (
+          <button key={k} onClick={() => setMode(k)} data-testid={`booking-mode-${k}`}
+            className={`flex items-center gap-3 rounded-lg border p-4 text-left transition-colors ${mode === k ? "border-primary bg-accent" : "bg-card hover:bg-secondary"}`}>
+            <Icon className="h-5 w-5 text-primary" /><span className="font-medium">{label}</span>
+          </button>
+        ))}
+      </div>
+      <section className="mt-6 space-y-3 rounded-lg border bg-card p-4 sm:p-6">
+        <p className="font-semibold">Riders & accommodation</p>
+        {mode === "club" && <ClubPicker user={user} packages={ev.packages} riders={riders} setRiders={setRiders} clubId={clubId} setClubId={setClubId} />}
+        {riders.map((r, i) => (
+          <RiderRow key={r.rider_code} r={r} i={i} packages={ev.packages} onPkg={setPkg(i)}
+            onRemove={mode === "friends" ? () => setRiders(riders.filter((_, j) => j !== i)) : null} />
+        ))}
+        {mode === "friends" && (
+          <FriendAdder onAdd={(f) => riders.some((r) => r.rider_code === f.rider_code) ? toast.error("Already added") : setRiders([...riders, { ...f, package_id: ev.packages[0]?.id }])} />
+        )}
+        {mode === "friends" && <p className="text-xs text-muted-foreground">Up to {ev.max_riders_per_booking || 5} riders per booking. Every friend needs their own NERM profile.</p>}
+      </section>
+      <section className="mt-6 space-y-4 rounded-lg border bg-card p-4 sm:p-6">
+        <p className="font-semibold">Review & declarations</p>
+        <div className="flex items-center justify-between rounded-md bg-secondary p-4">
+          <span className="text-sm">{riders.length} rider(s)</span>
+          <span className="tnum text-xl font-semibold text-primary" data-testid="booking-total">{inr(total)}</span>
+        </div>
+        {ev.rules_text && <details className="rounded-md border p-3 text-sm"><summary className="cursor-pointer font-medium">Event rules</summary><p className="mt-2 whitespace-pre-line text-muted-foreground">{ev.rules_text}</p></details>}
+        <label className="flex items-start gap-3 text-sm"><Checkbox checked={agree.rules} onCheckedChange={(v) => setAgree({ ...agree, rules: !!v })} data-testid="agree-rules" />I accept the event rules and the refund policy.</label>
+        <label className="flex items-start gap-3 text-sm"><Checkbox checked={agree.privacy} onCheckedChange={(v) => setAgree({ ...agree, privacy: !!v })} data-testid="agree-privacy" />
+          <span>{ev.privacy_notice || site.privacy_notice || "I agree to the privacy notice."}</span></label>
+        <div className="flex justify-end">
+          <Button size="lg" onClick={submit} disabled={busy || !riders.length || !agree.rules || !agree.privacy || riders.some((r) => !r.package_id)} data-testid="booking-submit-button">
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Submit registration
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}

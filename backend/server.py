@@ -1,116 +1,151 @@
 import asyncio
-from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import ASCENDING, DESCENDING, IndexModel
-import os
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
+import os
+from contextlib import suppress
 
+from fastapi import FastAPI
+from pymongo import ASCENDING, DESCENDING, IndexModel
+from starlette.middleware.cors import CORSMiddleware
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+from core import client, db, new_id, now_iso
+from routes_admin import router as admin_router
+from routes_public import router as public_router
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
 
-# One entry per collection: every field a route filters, sorts or dedupes on. Add the index in the same edit as the query.
 INDEXES: dict[str, list[IndexModel]] = {
-    "status_checks": [
-        IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("timestamp", DESCENDING)], name="timestamp_desc"),
-    ],
+    "users": [IndexModel([("id", ASCENDING)], name="id", unique=True),
+              IndexModel([("email", ASCENDING)], name="email", unique=True),
+              IndexModel([("rider_code", ASCENDING)], name="rider_code", unique=True),
+              IndexModel([("club_id", ASCENDING)], name="club_id"),
+              IndexModel([("created_at", DESCENDING)], name="created_desc")],
+    "registrations": [IndexModel([("id", ASCENDING)], name="id", unique=True),
+                      IndexModel([("code", ASCENDING)], name="code", unique=True),
+                      IndexModel([("pass_token", ASCENDING)], name="pass_token", unique=True, sparse=True),
+                      IndexModel([("event_id", ASCENDING), ("status", ASCENDING)], name="event_status"),
+                      IndexModel([("event_id", ASCENDING), ("rider_id", ASCENDING)], name="event_rider"),
+                      IndexModel([("booking_id", ASCENDING)], name="booking"),
+                      IndexModel([("rider_id", ASCENDING)], name="rider")],
+    "bookings": [IndexModel([("id", ASCENDING)], name="id", unique=True),
+                 IndexModel([("ref", ASCENDING)], name="ref", unique=True),
+                 IndexModel([("event_id", ASCENDING), ("status", ASCENDING)], name="event_status"),
+                 IndexModel([("created_by", ASCENDING)], name="created_by"),
+                 IndexModel([("rider_ids", ASCENDING)], name="rider_ids"),
+                 IndexModel([("payment.utr", ASCENDING)], name="utr"),
+                 IndexModel([("status", ASCENDING), ("payment_deadline", ASCENDING)], name="deadline")],
+    "events": [IndexModel([("id", ASCENDING)], name="id", unique=True),
+               IndexModel([("code", ASCENDING)], name="code", unique=True)],
+    "packages": [IndexModel([("event_id", ASCENDING)], name="event")],
+    "phases": [IndexModel([("event_id", ASCENDING)], name="event")],
+    "quotas": [IndexModel([("event_id", ASCENDING), ("club_id", ASCENDING)], name="event_club", unique=True)],
+    "clubs": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("state_id", ASCENDING)], name="state")],
+    "states": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "files": [IndexModel([("storage_path", ASCENDING)], name="path", unique=True)],
+    "captchas": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "audit_logs": [IndexModel([("occurred_at", DESCENDING)], name="occurred"),
+                   IndexModel([("entity_id", ASCENDING)], name="entity")],
+    "gate_scans": [IndexModel([("event_id", ASCENDING), ("scanned_at", DESCENDING)], name="event_time")],
+    "help_articles": [IndexModel([("slug", ASCENDING)], name="slug", unique=True)],
+    "editions": [IndexModel([("year", DESCENDING)], name="year")],
 }
+
+LOGO = "https://customer-assets-wrfwihn1.emergentagent.net/job_a28c63c3-866e-4f38-b17d-6deba8f66891/artifacts/36bf329c1ff0874c_nermr-logo.png"
+NE_STATES = [("AS", "Assam"), ("AR", "Arunachal Pradesh"), ("MN", "Manipur"), ("ML", "Meghalaya"), ("MZ", "Mizoram"),
+             ("NL", "Nagaland"), ("SK", "Sikkim"), ("TR", "Tripura"), ("OT", "Outside North East")]
+
+HELP = [
+    ("how-to-register", "How to register for NERM", "Registration", True,
+     "Create your permanent rider profile once, then register for every NERM edition with a few taps.",
+     "1. Sign up and complete your rider profile: personal details, blood group, state, club, at least one emergency contact and one motorcycle.\n2. Open Register from the menu and pick who the booking is for: For myself, With friends (using their NERM Rider IDs) or Club booking (moderators only).\n3. Choose an accommodation / category for every rider and accept the event rules.\n4. Your club moderator or state SPOC verifies each rider. Once everyone is verified the payment window opens.\n5. Pay by UPI or bank transfer and submit the UTR with a screenshot. After the NERM team verifies it, your QR pass appears under My NERM."),
+    ("paying-by-upi", "Paying by UPI or bank transfer", "Payment", True,
+     "Scan the QR or transfer to the bank account, then submit the UTR and a screenshot.",
+     "When your booking shows 'Awaiting payment', open it to see the UPI QR, UPI ID and bank details.\n\nPay the exact amount shown. Then enter the 12-digit UTR / transaction reference and upload a screenshot of the successful payment.\n\nYour booking moves to 'Payment under review'. The NERM finance team checks it against the bank statement and confirms it. If something does not match, the proof is rejected with a reason and you can submit again while the payment window is open."),
+    ("booking-statuses", "What each booking status means", "Booking", True,
+     "Awaiting verification, awaiting payment, payment under review, confirmed and more.",
+     "Awaiting verification – club moderator / state SPOC is checking the riders.\nAwaiting payment – everyone is verified; pay before the countdown ends.\nPayment under review – your UTR and screenshot are being checked.\nConfirmed – done! Your QR pass is in My NERM.\nExpired – the payment window ended and the slots were released. Book again.\nCancelled / Rejected – the booking or rider was not accepted. See the remarks.\nRefund pending / Refunded – the finance team is processing or has recorded your refund."),
+    ("your-pass", "Where is my pass?", "Pass", True,
+     "Your QR pass lives in the app under Profile → My NERM.",
+     "No email is needed – once your booking is confirmed, open Profile → My NERM to see your QR pass. Show it at the gate. Each pass can be checked in only once. If you lose access, contact the NERM team to reissue the pass; the old QR stops working."),
+    ("register-friends", "Registering friends or your club", "Booking", True,
+     "Book for friends using their Rider IDs; moderators can book a whole club block.",
+     "Every rider must have their own NERM profile. Ask your friends for their NERM Rider ID (it looks like NERM-000123). Choose 'With friends' and add their IDs.\n\nClub moderators can choose 'Club booking' and select verified club members. Club bookings are treated as vouched by the moderator."),
+]
 
 
 async def ensure_indexes() -> None:
     for collection, models in INDEXES.items():
-        for model in models:  # one at a time so a bad spec skips only itself
+        for model in models:
             try:
                 await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
+            except Exception as exc:
+                logger.error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
-# Create the main app without a prefix
+
+async def seed() -> None:
+    if not await db.settings.find_one({"id": "site"}):
+        await db.settings.insert_one({
+            "id": "site", "site_name": "North East Riders Meet", "tagline": "When we meet, we Grow",
+            "hero_title": "One rider. One identity. One brotherhood.",
+            "hero_subtitle": "Create your permanent NERM rider profile once and register for the North East Riders Meet every year.",
+            "about_title": "About NERM",
+            "about_text": "[Add a short description of the North East Riders Meet from the admin panel → Site content.]",
+            "contact_email": "", "contact_phone": "", "whatsapp": "", "facebook": "", "instagram": "", "youtube": "",
+            "logo_url": LOGO, "footer_text": "North East Riders Meet · nerm.online", "announcement": "",
+            "privacy_notice": "Your details are collected only to register you for NERM, verify your club affiliation, contact you about the event and for rider safety. They are visible to the NERM organising team, your club moderator and your state SPOC. You can ask the NERM team to correct or delete your data."})
+    if not await db.states.count_documents({}):
+        await db.states.insert_many([{"id": new_id(), "code": c, "name": n} for c, n in NE_STATES])
+    if not await db.events.count_documents({}):
+        eid = new_id()
+        await db.events.insert_one({
+            "id": eid, "code": "NERM27", "title": "North East Riders Meet 2027", "edition_year": 2027,
+            "tagline": "When we meet, we Grow", "description": "[Event description – edit in Admin → Events]",
+            "venue": "[Venue to be announced]", "start_date": "", "end_date": "", "status": "open", "capacity": 1000,
+            "hold_hours": 48, "reg_prefix": "NERM27", "require_verification": True, "max_riders_per_booking": 5,
+            "club_booking_max": 60, "upi_id": "[your-upi-id@bank]", "payee_name": "[Payee name]",
+            "bank_name": "[Bank name]", "account_name": "[Account holder]", "account_number": "[Account number]",
+            "ifsc": "[IFSC]", "branch": "[Branch]", "upi_qr_path": "", "banner_path": "",
+            "payment_instructions": "Pay the exact amount and keep the UTR / transaction reference.",
+            "rules_text": "[Event rules – edit in Admin → Events]", "refund_policy": "[Refund policy – edit in Admin → Events]",
+            "privacy_version": "NERM-2027-v1", "pass_instructions": "Show this QR at the venue gate. One entry per pass.",
+            "created_at": now_iso()})
+        await db.packages.insert_many([
+            {"id": new_id(), "event_id": eid, "name": "Rider – Bring your own tent", "description": "[Sample – edit price and details]", "price": 1500, "capacity": 400, "active": True, "sort": 1},
+            {"id": new_id(), "event_id": eid, "name": "Rider – Shared tent", "description": "[Sample – edit price and details]", "price": 2500, "capacity": 300, "active": True, "sort": 2},
+            {"id": new_id(), "event_id": eid, "name": "Pillion", "description": "[Sample – edit price and details]", "price": 1200, "capacity": 300, "active": True, "sort": 3}])
+        await db.phases.insert_many([
+            {"id": new_id(), "event_id": eid, "name": "Phase 1 – NEAR clubs", "eligibility": "near_club", "priority": 1, "active": True, "opens_at": "", "closes_at": ""},
+            {"id": new_id(), "event_id": eid, "name": "Phase 2 – Non-NEAR North East clubs", "eligibility": "non_near_club", "priority": 2, "active": True, "opens_at": "", "closes_at": ""},
+            {"id": new_id(), "event_id": eid, "name": "Phase 3 – Open", "eligibility": "open", "priority": 3, "active": True, "opens_at": "", "closes_at": ""}])
+        await db.settings.update_one({"id": "site"}, {"$set": {"featured_event_id": eid}})
+    if not await db.clubs.count_documents({}):
+        st = {s["code"]: s["id"] for s in await db.states.find({}, {"_id": 0}).to_list(50)}
+        await db.clubs.insert_many([
+            {"id": new_id(), "code": "SAMPLE-AS", "name": "[Sample] Assam NEAR Club", "state_id": st["AS"], "club_type": "NEAR", "status": "active", "city": "", "description": "Sample club – rename or replace in Admin → Clubs", "created_at": now_iso()},
+            {"id": new_id(), "code": "SAMPLE-ML", "name": "[Sample] Meghalaya NEAR Club", "state_id": st["ML"], "club_type": "NEAR", "status": "active", "city": "", "description": "Sample club – rename or replace in Admin → Clubs", "created_at": now_iso()},
+            {"id": new_id(), "code": "SAMPLE-TR", "name": "[Sample] Tripura Non-NEAR Club", "state_id": st["TR"], "club_type": "NON_NEAR", "status": "active", "city": "", "description": "Sample club – rename or replace in Admin → Clubs", "created_at": now_iso()}])
+    if not await db.help_articles.count_documents({}):
+        await db.help_articles.insert_many([{"id": new_id(), "slug": s, "title": t, "category": c, "is_faq": f,
+                                             "summary": sm, "body": b, "sort": i, "published": True}
+                                            for i, (s, t, c, f, sm, b) in enumerate(HELP)])
+
+
 app = FastAPI()
+app.include_router(public_router)
+app.include_router(admin_router)
+app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+                   allow_methods=["*"], allow_headers=["*"])
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
-
-
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
-
-# Include the router in the main app
-app.include_router(api_router)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+async def startup():
+    await seed()
+    app.state.index_task = asyncio.create_task(ensure_indexes())
+
 
 @app.on_event("shutdown")
-async def shutdown_db_client():
-    app.state.index_task.cancel()  # stop a build still running before its client closes
+async def shutdown():
+    app.state.index_task.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.index_task
     client.close()

@@ -1,0 +1,727 @@
+import csv
+import io
+import re
+import secrets
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
+
+from core import ROLES, audit, current_user, db, has_role, hash_pw, new_id, now_iso, paging, public_user, require
+from logic import ACTIVE_REG, confirm_booking, event_or_404, expire_overdue, profile_missing, push_history, refresh_booking
+from routes_public import ProfileIn, apply_profile, booking_detail
+
+router = APIRouter(prefix="/api/admin")
+P = {"_id": 0}
+REG_ADMIN = require("registration_admin")
+FIN_ADMIN = require("finance_admin")
+REPORTERS = require("registration_admin", "finance_admin", "auditor")
+REVIEWERS = require("registration_admin", "state_spoc", "club_moderator")
+
+
+def scope_filter(user: dict) -> dict:
+    if has_role(user, "registration_admin", "finance_admin", "auditor"):
+        return {}
+    ors = []
+    if "club_moderator" in user.get("roles", []) and user.get("club_scope"):
+        ors.append({"club_id": {"$in": user["club_scope"]}})
+    if "state_spoc" in user.get("roles", []) and user.get("state_scope"):
+        ors.append({"state_id": {"$in": user["state_scope"]}})
+    if not ors:
+        raise HTTPException(403, "No club or state is assigned to you yet")
+    return {"$or": ors}
+
+
+def slugify(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60] or new_id()[:8]
+
+
+# ---------- dashboard ----------
+@router.get("/me")
+async def admin_me(user=Depends(current_user)):
+    if not user.get("roles"):
+        raise HTTPException(403, "Not an admin")
+    return {"roles": user["roles"], "club_scope": user.get("club_scope", []), "state_scope": user.get("state_scope", [])}
+
+
+async def group_count(match: dict, field: str):
+    rows = await db.registrations.aggregate([{"$match": match}, {"$group": {"_id": f"${field}", "n": {"$sum": 1}}}]).to_list(500)
+    return {str(r["_id"]): r["n"] for r in rows}
+
+
+@router.get("/dashboard")
+async def dashboard(event_id: str, user=Depends(REVIEWERS)):
+    await expire_overdue()
+    m = {"event_id": event_id} | scope_filter(user)
+    by_status = await group_count(m, "status")
+    active = m | {"status": {"$in": ACTIVE_REG}}
+    states = {s["id"]: s["name"] for s in await db.states.find({}, P).to_list(100)}
+    by_state = {states.get(k, "Not set"): v for k, v in (await group_count(active, "state_id")).items()}
+    by_club = {(k if k != "None" else "Independent"): v for k, v in (await group_count(active, "club_name")).items()}
+    by_package = await group_count(active, "package_name")
+    pay = await db.bookings.aggregate([{"$match": {"event_id": event_id}},
+                                       {"$group": {"_id": "$status", "n": {"$sum": 1}, "amt": {"$sum": "$amount"}}}]).to_list(50)
+    pending_verify = await db.registrations.count_documents(m | {"status": "PENDING_VERIFICATION"})
+    return {"by_status": by_status, "by_state": by_state, "by_club": by_club, "by_package": by_package,
+            "bookings": {p["_id"]: {"count": p["n"], "amount": p["amt"]} for p in pay},
+            "pending_verification": pending_verify,
+            "payment_review": await db.bookings.count_documents({"event_id": event_id, "status": "payment_review"}),
+            "riders_total": await db.users.count_documents({})}
+
+
+# ---------- registrations ----------
+@router.get("/registrations")
+async def registrations(event_id: str, status: str | None = None, state_id: str | None = None, club_id: str | None = None,
+                        package_id: str | None = None, q: str | None = None, pg=Depends(paging), user=Depends(REVIEWERS)):
+    await expire_overdue()
+    m = {"event_id": event_id} | scope_filter(user)
+    for k, v in (("status", status), ("state_id", state_id), ("club_id", club_id), ("package_id", package_id)):
+        if v:
+            m[k] = v
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        m["$and"] = [{"$or": [{"rider_name": rx}, {"rider_code": rx}, {"code": rx}]}]
+    total = await db.registrations.count_documents(m)
+    items = await db.registrations.find(m, {"_id": 0, "pass_token": 0}).sort("created_at", -1) \
+        .skip(pg["skip"]).limit(pg["limit"]).to_list(pg["limit"])
+    riders = {u["id"]: u for u in await db.users.find({"id": {"$in": [i["rider_id"] for i in items]}},
+                                                      {"_id": 0, "id": 1, "phone": 1, "email": 1, "photo_path": 1, "club_status": 1}).to_list(500)}
+    bookings = {b["id"]: b for b in await db.bookings.find({"id": {"$in": [i["booking_id"] for i in items]}},
+                                                           {"_id": 0, "id": 1, "ref": 1, "status": 1}).to_list(500)}
+    for i in items:
+        i["rider"] = riders.get(i["rider_id"], {})
+        i["booking"] = bookings.get(i["booking_id"], {})
+    return {"items": items, "total": total, "page": pg["page"], "size": pg["size"]}
+
+
+@router.get("/registrations/{reg_id}")
+async def registration_detail(reg_id: str, user=Depends(REVIEWERS)):
+    r = await db.registrations.find_one({"id": reg_id} | scope_filter(user), {"_id": 0, "pass_token": 0})
+    if not r:
+        raise HTTPException(404, "Registration not found")
+    rider = await db.users.find_one({"id": r["rider_id"]}, {"_id": 0, "password_hash": 0})
+    booking = await db.bookings.find_one({"id": r["booking_id"]}, P)
+    logs = await db.audit_logs.find({"entity_id": {"$in": [reg_id, r["booking_id"]]}}, P).sort("occurred_at", -1).to_list(100)
+    return {"registration": r, "rider": rider, "booking": booking, "audit": logs,
+            "profile_missing": profile_missing(rider) if rider else []}
+
+
+class DecisionIn(BaseModel):
+    decision: str = Field(pattern="^(approve|needs_info|reject)$")
+    remarks: str = ""
+
+
+@router.post("/registrations/{reg_id}/decision")
+async def decide(reg_id: str, body: DecisionIn, user=Depends(REVIEWERS)):
+    r = await db.registrations.find_one({"id": reg_id} | scope_filter(user), P)
+    if not r:
+        raise HTTPException(404, "Registration not found")
+    if r["status"] not in ("PENDING_VERIFICATION", "NEEDS_INFORMATION"):
+        raise HTTPException(400, "This registration is not awaiting verification")
+    if r["rider_id"] == user["id"] and not has_role(user, "registration_admin"):
+        raise HTTPException(403, "You cannot verify your own registration")
+    if body.decision != "approve" and not body.remarks.strip():
+        raise HTTPException(400, "Please add remarks for the rider")
+    new = {"approve": "VERIFIED", "needs_info": "NEEDS_INFORMATION", "reject": "REJECTED"}[body.decision]
+    await db.registrations.update_one({"id": reg_id}, {"$set": {"status": new, "updated_at": now_iso(), "verification": {
+        "by": user["name"], "by_id": user["id"], "at": now_iso(), "decision": body.decision, "remarks": body.remarks}}})
+    if body.decision == "approve" and r.get("club_id"):
+        await db.users.update_one({"id": r["rider_id"], "club_id": r["club_id"], "club_status": "pending"},
+                                  {"$set": {"club_status": "verified"}})
+    await push_history(r["booking_id"], new.lower(), f"{r['rider_name']}: {body.decision.replace('_', ' ')}"
+                       + (f" – {body.remarks}" if body.remarks else ""), user)
+    await audit(user, f"verification.{body.decision}", "registration", reg_id, before={"status": r["status"]},
+                after={"status": new}, reason=body.remarks)
+    await refresh_booking(r["booking_id"], user)
+    return {"ok": True, "status": new}
+
+
+class OverrideIn(BaseModel):
+    status: str
+    reason: str = Field(min_length=3)
+    package_id: str | None = None
+
+
+@router.post("/registrations/{reg_id}/override")
+async def override(reg_id: str, body: OverrideIn, user=Depends(REG_ADMIN)):
+    allowed = ["PENDING_VERIFICATION", "VERIFIED", "CONFIRMED", "CHECKED_IN", "REJECTED", "CANCELLED", "WAITLISTED"]
+    if body.status not in allowed:
+        raise HTTPException(400, "Status not allowed")
+    r = await db.registrations.find_one({"id": reg_id}, P)
+    if not r:
+        raise HTTPException(404, "Registration not found")
+    upd = {"status": body.status, "updated_at": now_iso()}
+    if body.status == "CONFIRMED" and not r.get("pass_token"):
+        upd |= {"pass_token": secrets.token_urlsafe(18), "pass_status": "active", "confirmed_at": now_iso()}
+    if body.package_id:
+        pkg = await db.packages.find_one({"id": body.package_id, "event_id": r["event_id"]}, P)
+        if not pkg:
+            raise HTTPException(400, "Unknown package")
+        upd |= {"package_id": pkg["id"], "package_name": pkg["name"], "price": float(pkg.get("price") or 0)}
+    await db.registrations.update_one({"id": reg_id}, {"$set": upd})
+    await push_history(r["booking_id"], body.status.lower(), f"Admin override for {r['rider_name']}: {body.reason}", user)
+    await audit(user, "registration.override", "registration", reg_id, before={"status": r["status"]},
+                after={k: v for k, v in upd.items() if k != "pass_token"}, reason=body.reason)
+    return {"ok": True}
+
+
+@router.post("/registrations/{reg_id}/reissue-pass")
+async def reissue(reg_id: str, body: dict, user=Depends(REG_ADMIN)):
+    r = await db.registrations.find_one({"id": reg_id}, P)
+    if not r or r["status"] not in ("CONFIRMED", "CHECKED_IN"):
+        raise HTTPException(400, "Only confirmed registrations have a pass")
+    await db.registrations.update_one({"id": reg_id}, {"$set": {"pass_token": secrets.token_urlsafe(18), "pass_status": "active"}})
+    await audit(user, "pass.reissued", "registration", reg_id, reason=body.get("reason"))
+    return {"ok": True}
+
+
+@router.post("/registrations/{reg_id}/revoke-pass")
+async def revoke(reg_id: str, body: dict, user=Depends(REG_ADMIN)):
+    await db.registrations.update_one({"id": reg_id}, {"$set": {"pass_status": "revoked"}})
+    await audit(user, "pass.revoked", "registration", reg_id, reason=body.get("reason"))
+    return {"ok": True}
+
+
+# ---------- payments ----------
+@router.get("/bookings")
+async def bookings(event_id: str, status: str | None = None, q: str | None = None, pg=Depends(paging), user=Depends(REPORTERS)):
+    await expire_overdue()
+    m = {"event_id": event_id} | ({"status": status} if status else {})
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        m["$or"] = [{"ref": rx}, {"payment.utr": rx}, {"created_by_name": rx}]
+    total = await db.bookings.count_documents(m)
+    items = await db.bookings.find(m, P).sort("created_at", -1).skip(pg["skip"]).limit(pg["limit"]).to_list(pg["limit"])
+    for b in items:
+        b["registrations"] = await db.registrations.find({"booking_id": b["id"]}, {"_id": 0, "pass_token": 0}).to_list(100)
+    return {"items": items, "total": total}
+
+
+@router.get("/bookings/{booking_id}")
+async def admin_booking(booking_id: str, user=Depends(REPORTERS)):
+    return await booking_detail(booking_id, user)
+
+
+class PayDecisionIn(BaseModel):
+    approve: bool
+    reason: str = ""
+    received_amount: float | None = None
+
+
+@router.post("/bookings/{booking_id}/payment-decision")
+async def payment_decision(booking_id: str, body: PayDecisionIn, user=Depends(FIN_ADMIN)):
+    b = await db.bookings.find_one({"id": booking_id}, P)
+    if not b or b["status"] != "payment_review":
+        raise HTTPException(400, "This booking has no payment waiting for review")
+    if body.approve:
+        await db.bookings.update_one({"id": booking_id}, {"$set": {
+            "payment.verified_by": user["name"], "payment.verified_at": now_iso(),
+            "payment.received_amount": body.received_amount if body.received_amount is not None else b["amount"]}})
+        await confirm_booking(b, user)
+        await audit(user, "payment.approved", "booking", booking_id, after={"utr": b["payment"]["utr"]}, reason=body.reason)
+    else:
+        if not body.reason.strip():
+            raise HTTPException(400, "Please give the reason for rejecting the payment")
+        ev = await event_or_404(b["event_id"])
+        from datetime import timedelta
+        from core import now
+        deadline = (now() + timedelta(hours=float(ev.get("hold_hours") or 48))).isoformat()
+        await db.bookings.update_one({"id": booking_id}, {"$set": {
+            "status": "payment_pending", "payment_deadline": deadline, "payment.rejected_reason": body.reason,
+            "payment.rejected_by": user["name"], "payment.utr": None, "last_rejection": body.reason}})
+        await push_history(booking_id, "payment_rejected", f"Payment proof rejected: {body.reason}", user)
+        await audit(user, "payment.rejected", "booking", booking_id, reason=body.reason)
+    return await booking_detail(booking_id, user)
+
+
+class RefundIn(BaseModel):
+    action: str = Field(pattern="^(request|complete)$")
+    amount: float | None = None
+    reference: str = ""
+    reason: str = Field(min_length=3)
+    release_slots: bool = True
+
+
+@router.post("/bookings/{booking_id}/refund")
+async def refund(booking_id: str, body: RefundIn, user=Depends(FIN_ADMIN)):
+    b = await db.bookings.find_one({"id": booking_id}, P)
+    if not b or b["status"] not in ("confirmed", "payment_review", "refund_pending", "cancelled"):
+        raise HTTPException(400, "Refund is not applicable for this booking")
+    status = "refund_pending" if body.action == "request" else "refunded"
+    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": status, "refund": {
+        "amount": body.amount, "reference": body.reference, "reason": body.reason, "by": user["name"], "at": now_iso()}}})
+    if body.release_slots:
+        await db.registrations.update_many({"booking_id": booking_id, "status": {"$in": ACTIVE_REG}},
+                                           {"$set": {"status": "CANCELLED", "pass_status": "revoked", "updated_at": now_iso()}})
+    await push_history(booking_id, status, f"Refund {body.action}: {body.reason}", user)
+    await audit(user, f"refund.{body.action}", "booking", booking_id, after=body.model_dump())
+    return {"ok": True}
+
+
+@router.post("/bookings/{booking_id}/cancel")
+async def admin_cancel(booking_id: str, body: dict, user=Depends(REG_ADMIN)):
+    if not (body.get("reason") or "").strip():
+        raise HTTPException(400, "Reason is required")
+    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "cancelled"}})
+    await db.registrations.update_many({"booking_id": booking_id, "status": {"$in": ACTIVE_REG}},
+                                       {"$set": {"status": "CANCELLED", "pass_status": "revoked", "updated_at": now_iso()}})
+    await push_history(booking_id, "cancelled", f"Cancelled by admin: {body['reason']}", user)
+    await audit(user, "booking.cancelled_admin", "booking", booking_id, reason=body["reason"])
+    return {"ok": True}
+
+
+# ---------- events / packages / phases / quotas ----------
+EVENT_FIELDS = ["code", "title", "edition_year", "tagline", "description", "venue", "map_url", "start_date", "end_date",
+                "status", "capacity", "hold_hours", "reg_prefix", "require_verification", "max_riders_per_booking",
+                "club_booking_max", "upi_id", "payee_name", "bank_name", "account_name", "account_number", "ifsc", "branch",
+                "upi_qr_path", "banner_path", "payment_instructions", "rules_text", "refund_policy", "privacy_notice",
+                "privacy_version", "pass_instructions", "show_bank_public"]
+
+
+def pick(body: dict, fields):
+    return {k: body[k] for k in fields if k in body}
+
+
+@router.get("/events")
+async def admin_events(user=Depends(current_user)):
+    if not user.get("roles"):
+        raise HTTPException(403, "Not an admin")
+    return await db.events.find({}, P).sort("edition_year", -1).to_list(100)
+
+
+@router.post("/events")
+async def create_event(body: dict, user=Depends(REG_ADMIN)):
+    if not body.get("title") or not body.get("code"):
+        raise HTTPException(400, "Title and code are required")
+    if await db.events.find_one({"code": body["code"]}):
+        raise HTTPException(400, "Event code already exists")
+    ev = {"id": new_id(), "status": "draft", "hold_hours": 48, "require_verification": True,
+          "max_riders_per_booking": 5, "club_booking_max": 60, "created_at": now_iso()} | pick(body, EVENT_FIELDS)
+    await db.events.insert_one(ev.copy())
+    await audit(user, "event.created", "event", ev["id"], after={"title": ev["title"]})
+    return ev
+
+
+@router.get("/events/{event_id}")
+async def admin_event(event_id: str, user=Depends(current_user)):
+    ev = await event_or_404(event_id)
+    ev["packages"] = await db.packages.find({"event_id": event_id}, P).sort("sort", 1).to_list(50)
+    ev["phases"] = await db.phases.find({"event_id": event_id}, P).sort("priority", 1).to_list(20)
+    ev["quotas"] = await db.quotas.find({"event_id": event_id}, P).to_list(500)
+    return ev
+
+
+@router.put("/events/{event_id}")
+async def update_event(event_id: str, body: dict, user=Depends(REG_ADMIN)):
+    before = await event_or_404(event_id)
+    upd = pick(body, EVENT_FIELDS)
+    if body.get("status") and body["status"] not in ("draft", "open", "closed", "completed"):
+        raise HTTPException(400, "Invalid status")
+    await db.events.update_one({"id": event_id}, {"$set": upd | {"updated_at": now_iso()}})
+    await audit(user, "event.updated", "event", event_id, before={k: before.get(k) for k in upd}, after=upd)
+    return await event_or_404(event_id)
+
+
+@router.post("/events/{event_id}/packages")
+async def add_package(event_id: str, body: dict, user=Depends(REG_ADMIN)):
+    await event_or_404(event_id)
+    p = {"id": new_id(), "event_id": event_id, "active": True, "sort": 0} | pick(
+        body, ["name", "description", "price", "capacity", "active", "sort", "per_unit"])
+    await db.packages.insert_one(p.copy())
+    await audit(user, "package.created", "package", p["id"], after=pick(p, ["name", "price"]))
+    return p
+
+
+@router.put("/packages/{pid}")
+async def update_package(pid: str, body: dict, user=Depends(REG_ADMIN)):
+    upd = pick(body, ["name", "description", "price", "capacity", "active", "sort", "per_unit"])
+    await db.packages.update_one({"id": pid}, {"$set": upd})
+    await audit(user, "package.updated", "package", pid, after=upd)
+    return {"ok": True}
+
+
+@router.delete("/packages/{pid}")
+async def delete_package(pid: str, user=Depends(REG_ADMIN)):
+    if await db.registrations.find_one({"package_id": pid}):
+        raise HTTPException(400, "This package has registrations; deactivate it instead")
+    await db.packages.delete_one({"id": pid})
+    await audit(user, "package.deleted", "package", pid)
+    return {"ok": True}
+
+
+PHASE_FIELDS = ["name", "eligibility", "opens_at", "closes_at", "priority", "active", "description"]
+
+
+@router.post("/events/{event_id}/phases")
+async def add_phase(event_id: str, body: dict, user=Depends(REG_ADMIN)):
+    await event_or_404(event_id)
+    p = {"id": new_id(), "event_id": event_id, "active": True, "priority": 0, "eligibility": "open"} | pick(body, PHASE_FIELDS)
+    await db.phases.insert_one(p.copy())
+    await audit(user, "phase.created", "phase", p["id"], after=pick(p, PHASE_FIELDS))
+    return p
+
+
+@router.put("/phases/{pid}")
+async def update_phase(pid: str, body: dict, user=Depends(REG_ADMIN)):
+    upd = pick(body, PHASE_FIELDS)
+    await db.phases.update_one({"id": pid}, {"$set": upd})
+    await audit(user, "phase.updated", "phase", pid, after=upd)
+    return {"ok": True}
+
+
+@router.delete("/phases/{pid}")
+async def delete_phase(pid: str, user=Depends(REG_ADMIN)):
+    await db.phases.delete_one({"id": pid})
+    await audit(user, "phase.deleted", "phase", pid)
+    return {"ok": True}
+
+
+@router.put("/events/{event_id}/quotas")
+async def set_quota(event_id: str, body: dict, user=Depends(REG_ADMIN)):
+    if not body.get("club_id"):
+        raise HTTPException(400, "Club is required")
+    if body.get("quota") in (None, ""):
+        await db.quotas.delete_one({"event_id": event_id, "club_id": body["club_id"]})
+    else:
+        await db.quotas.update_one({"event_id": event_id, "club_id": body["club_id"]},
+                                   {"$set": {"quota": int(body["quota"])}, "$setOnInsert": {"id": new_id()}}, upsert=True)
+    await audit(user, "quota.set", "event", event_id, after=pick(body, ["club_id", "quota"]), reason=body.get("reason"))
+    return {"ok": True}
+
+
+# ---------- clubs / states / editions ----------
+CLUB_FIELDS = ["code", "name", "state_id", "club_type", "status", "city", "description", "logo_path", "contact_name",
+               "contact_phone", "founded_year", "parent_near_club_id"]
+
+
+@router.post("/clubs")
+async def add_club(body: dict, user=Depends(REG_ADMIN)):
+    if not body.get("name"):
+        raise HTTPException(400, "Club name is required")
+    c = {"id": new_id(), "status": "active", "club_type": "NEAR", "created_at": now_iso()} | pick(body, CLUB_FIELDS)
+    await db.clubs.insert_one(c.copy())
+    await audit(user, "club.created", "club", c["id"], after={"name": c["name"]})
+    return c
+
+
+@router.put("/clubs/{cid}")
+async def update_club(cid: str, body: dict, user=Depends(REG_ADMIN)):
+    upd = pick(body, CLUB_FIELDS)
+    await db.clubs.update_one({"id": cid}, {"$set": upd})
+    await audit(user, "club.updated", "club", cid, after=upd)
+    return {"ok": True}
+
+
+@router.get("/clubs/all")
+async def all_clubs(user=Depends(current_user)):
+    return await db.clubs.find({}, P).sort("name", 1).to_list(1000)
+
+
+@router.get("/clubs/{cid}/members")
+async def club_members(cid: str, user=Depends(REVIEWERS)):
+    if not has_role(user, "registration_admin") and cid not in (user.get("club_scope") or []):
+        club = await db.clubs.find_one({"id": cid}, P)
+        if not club or club.get("state_id") not in (user.get("state_scope") or []):
+            raise HTTPException(403, "Not your club")
+    return await db.users.find({"club_id": cid}, {"_id": 0, "password_hash": 0, "emergency_contacts": 0}).sort("name", 1).to_list(1000)
+
+
+@router.post("/members/{uid}/club-status")
+async def member_club_status(uid: str, body: dict, user=Depends(REVIEWERS)):
+    u = await db.users.find_one({"id": uid}, P)
+    if not u or not u.get("club_id"):
+        raise HTTPException(404, "Member not found")
+    if not has_role(user, "registration_admin") and u["club_id"] not in (user.get("club_scope") or []):
+        raise HTTPException(403, "Not your club")
+    if body.get("status") not in ("verified", "rejected", "pending"):
+        raise HTTPException(400, "Invalid status")
+    await db.users.update_one({"id": uid}, {"$set": {"club_status": body["status"]}})
+    await audit(user, "club_membership." + body["status"], "user", uid, after={"club_id": u["club_id"]})
+    return {"ok": True}
+
+
+@router.post("/states")
+async def add_state(body: dict, user=Depends(REG_ADMIN)):
+    s = {"id": new_id()} | pick(body, ["code", "name"])
+    await db.states.insert_one(s.copy())
+    return s
+
+
+@router.put("/states/{sid}")
+async def update_state(sid: str, body: dict, user=Depends(REG_ADMIN)):
+    await db.states.update_one({"id": sid}, {"$set": pick(body, ["code", "name"])})
+    return {"ok": True}
+
+
+@router.post("/editions")
+async def add_edition(body: dict, user=Depends(REG_ADMIN)):
+    if not body.get("year"):
+        raise HTTPException(400, "Year is required")
+    e = {"id": new_id(), "year": int(body["year"])} | pick(body, ["venue", "host_club", "notes"])
+    await db.editions.insert_one(e.copy())
+    return e
+
+
+@router.put("/editions/{eid}")
+async def update_edition(eid: str, body: dict, user=Depends(REG_ADMIN)):
+    upd = pick(body, ["venue", "host_club", "notes"]) | ({"year": int(body["year"])} if body.get("year") else {})
+    await db.editions.update_one({"id": eid}, {"$set": upd})
+    return {"ok": True}
+
+
+@router.delete("/editions/{eid}")
+async def delete_edition(eid: str, user=Depends(REG_ADMIN)):
+    await db.editions.delete_one({"id": eid})
+    return {"ok": True}
+
+
+# ---------- users / roles ----------
+@router.get("/users")
+async def users(q: str | None = None, role: str | None = None, club_id: str | None = None, pg=Depends(paging),
+                user=Depends(REG_ADMIN)):
+    m = {}
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        m["$or"] = [{"name": rx}, {"email": rx}, {"rider_code": rx}, {"phone": rx}]
+    if role:
+        m["roles"] = role
+    if club_id:
+        m["club_id"] = club_id
+    total = await db.users.count_documents(m)
+    items = await db.users.find(m, {"_id": 0, "password_hash": 0}).sort("created_at", -1).skip(pg["skip"]).limit(pg["limit"]).to_list(pg["limit"])
+    for u in items:
+        u["profile_missing"] = profile_missing(u)
+    return {"items": items, "total": total}
+
+
+@router.get("/users/{uid}")
+async def user_detail(uid: str, user=Depends(REG_ADMIN)):
+    u = await db.users.find_one({"id": uid}, {"_id": 0, "password_hash": 0})
+    if not u:
+        raise HTTPException(404, "User not found")
+    regs = await db.registrations.find({"rider_id": uid}, {"_id": 0, "pass_token": 0}).to_list(50)
+    return {"user": u, "registrations": regs, "profile_missing": profile_missing(u)}
+
+
+@router.put("/users/{uid}/profile")
+async def admin_edit_profile(uid: str, body: ProfileIn, user=Depends(REG_ADMIN)):
+    target = await db.users.find_one({"id": uid}, P)
+    if not target:
+        raise HTTPException(404, "User not found")
+    return public_user(await apply_profile(target, body, user))
+
+
+class AccessIn(BaseModel):
+    roles: list[str] = []
+    club_scope: list[str] = []
+    state_scope: list[str] = []
+    status: str = "active"
+    email: str | None = None
+
+
+@router.put("/users/{uid}/access")
+async def set_access(uid: str, body: AccessIn, user=Depends(require())):
+    if any(r not in ROLES for r in body.roles):
+        raise HTTPException(400, "Unknown role")
+    target = await db.users.find_one({"id": uid}, P)
+    if not target:
+        raise HTTPException(404, "User not found")
+    if uid == user["id"] and "super_admin" not in body.roles:
+        raise HTTPException(400, "You cannot remove your own super admin role")
+    upd = {"roles": body.roles, "club_scope": body.club_scope, "state_scope": body.state_scope,
+           "status": body.status if body.status in ("active", "disabled") else "active"}
+    if body.email and body.email.lower() != target["email"]:
+        if await db.users.find_one({"email": body.email.lower()}):
+            raise HTTPException(400, "Email already in use")
+        upd["email"] = body.email.lower()
+    await db.users.update_one({"id": uid}, {"$set": upd})
+    await audit(user, "user.access_changed", "user", uid, before=pick(target, ["roles", "club_scope", "state_scope", "status"]), after=upd)
+    return {"ok": True}
+
+
+@router.post("/users/{uid}/reset-password")
+async def reset_password(uid: str, body: dict, user=Depends(require())):
+    pw = body.get("new_password") or ""
+    if len(pw) < 8:
+        raise HTTPException(400, "Password must be at least 8 characters")
+    await db.users.update_one({"id": uid}, {"$set": {"password_hash": hash_pw(pw)}})
+    await audit(user, "user.password_reset", "user", uid)
+    return {"ok": True}
+
+
+# ---------- content ----------
+SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about_title", "about_text", "contact_email",
+                   "contact_phone", "whatsapp", "facebook", "instagram", "youtube", "logo_url", "hero_image_url",
+                   "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights"]
+
+
+@router.get("/settings")
+async def get_settings(user=Depends(REG_ADMIN)):
+    return await db.settings.find_one({"id": "site"}, P) or {}
+
+
+@router.put("/settings")
+async def put_settings(body: dict, user=Depends(REG_ADMIN)):
+    upd = pick(body, SETTINGS_FIELDS)
+    await db.settings.update_one({"id": "site"}, {"$set": upd}, upsert=True)
+    await audit(user, "settings.updated", "settings", "site", after=upd)
+    return await db.settings.find_one({"id": "site"}, P)
+
+
+HELP_FIELDS = ["title", "slug", "category", "summary", "body", "sort", "published", "is_faq"]
+
+
+@router.get("/help")
+async def admin_help(user=Depends(REG_ADMIN)):
+    return await db.help_articles.find({}, P).sort("sort", 1).to_list(500)
+
+
+@router.post("/help")
+async def add_help(body: dict, user=Depends(REG_ADMIN)):
+    a = {"id": new_id(), "published": True, "sort": 0, "category": "General", "is_faq": False} | pick(body, HELP_FIELDS)
+    a["slug"] = slugify(a.get("slug") or a.get("title") or "")
+    if await db.help_articles.find_one({"slug": a["slug"]}):
+        a["slug"] += "-" + new_id()[:4]
+    await db.help_articles.insert_one(a.copy())
+    await audit(user, "help.created", "help", a["id"], after={"title": a.get("title")})
+    return a
+
+
+@router.put("/help/{aid}")
+async def update_help(aid: str, body: dict, user=Depends(REG_ADMIN)):
+    upd = pick(body, HELP_FIELDS)
+    if "slug" in upd:
+        upd["slug"] = slugify(upd["slug"])
+    await db.help_articles.update_one({"id": aid}, {"$set": upd})
+    await audit(user, "help.updated", "help", aid)
+    return {"ok": True}
+
+
+@router.delete("/help/{aid}")
+async def delete_help(aid: str, user=Depends(REG_ADMIN)):
+    await db.help_articles.update_one({"id": aid}, {"$set": {"published": False, "deleted": True}})
+    await audit(user, "help.deleted", "help", aid)
+    return {"ok": True}
+
+
+# ---------- reports ----------
+def to_csv(rows: list[dict], cols: list[str]) -> Response:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in rows:
+        w.writerow([r.get(c, "") for c in cols])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=report.csv"})
+
+
+@router.get("/reports/{kind}")
+async def report(kind: str, event_id: str, status: str | None = None, user=Depends(REPORTERS)):
+    states = {s["id"]: s["name"] for s in await db.states.find({}, P).to_list(100)}
+    if kind == "registrations":
+        m = {"event_id": event_id} | ({"status": status} if status else {})
+        regs = await db.registrations.find(m, {"_id": 0, "pass_token": 0}).sort("created_at", 1).to_list(20000)
+        users = {u["id"]: u for u in await db.users.find({"id": {"$in": [r["rider_id"] for r in regs]}},
+                                                         {"_id": 0, "password_hash": 0}).to_list(20000)}
+        bks = {b["id"]: b for b in await db.bookings.find({"event_id": event_id}, P).to_list(20000)}
+        rows = []
+        for r in regs:
+            u = users.get(r["rider_id"], {})
+            b = bks.get(r["booking_id"], {})
+            bike = (u.get("motorcycles") or [{}])[0]
+            ec = (u.get("emergency_contacts") or [{}])[0]
+            rows.append({"registration_code": r["code"], "rider_id": r["rider_code"], "name": r["rider_name"],
+                         "phone": u.get("phone"), "email": u.get("email"), "blood_group": u.get("blood_group"),
+                         "state": states.get(r.get("state_id"), ""), "club": r.get("club_name") or "Independent",
+                         "phase": r.get("phase_name"), "package": r["package_name"], "price": r.get("price"),
+                         "status": r["status"], "booking_ref": b.get("ref"), "booking_status": b.get("status"),
+                         "utr": (b.get("payment") or {}).get("utr"), "motorcycle": f"{bike.get('make', '')} {bike.get('model', '')}".strip(),
+                         "bike_reg_no": bike.get("reg_no"), "tshirt": u.get("tshirt_size"),
+                         "emergency_contact": f"{ec.get('name', '')} {ec.get('phone', '')}".strip(),
+                         "created_at": r["created_at"], "checked_in_at": r.get("checked_in_at")})
+        return to_csv(rows, list(rows[0].keys()) if rows else ["registration_code"])
+    if kind == "payments":
+        bks = await db.bookings.find({"event_id": event_id} | ({"status": status} if status else {}), P).sort("created_at", 1).to_list(20000)
+        rows = [{"booking_ref": b["ref"], "booked_by": b["created_by_name"], "type": b["booking_type"],
+                 "riders": len(b["registration_ids"]), "amount": b.get("amount"), "status": b["status"],
+                 "method": (b.get("payment") or {}).get("method"), "utr": (b.get("payment") or {}).get("utr"),
+                 "submitted_at": (b.get("payment") or {}).get("submitted_at"),
+                 "verified_by": (b.get("payment") or {}).get("verified_by"), "receipt_no": b.get("receipt_no"),
+                 "refund_status": (b.get("refund") or {}).get("reference"), "created_at": b["created_at"]} for b in bks]
+        return to_csv(rows, list(rows[0].keys()) if rows else ["booking_ref"])
+    if kind == "attendance":
+        scans = await db.gate_scans.find({"event_id": event_id}, P).sort("scanned_at", 1).to_list(50000)
+        rows = [{k: s.get(k) for k in ["scanned_at", "registration_code", "rider_code", "rider_name", "result", "gate",
+                                        "operator_name"]} for s in scans]
+        return to_csv(rows, ["scanned_at", "registration_code", "rider_code", "rider_name", "result", "gate", "operator_name"])
+    raise HTTPException(404, "Unknown report")
+
+
+# ---------- audit ----------
+@router.get("/audit")
+async def audit_logs(entity_type: str | None = None, q: str | None = None, pg=Depends(paging),
+                     user=Depends(require("auditor"))):
+    m = {"entity_type": entity_type} if entity_type else {}
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        m["$or"] = [{"action": rx}, {"actor_name": rx}, {"entity_id": rx}]
+    total = await db.audit_logs.count_documents(m)
+    items = await db.audit_logs.find(m, P).sort("occurred_at", -1).skip(pg["skip"]).limit(pg["limit"]).to_list(pg["limit"])
+    return {"items": items, "total": total}
+
+
+# ---------- gate ----------
+class ScanIn(BaseModel):
+    token: str | None = None
+    code: str | None = None
+    event_id: str
+    gate: str = "Main Gate"
+    commit: bool = False
+
+
+@router.post("/gate/scan")
+async def gate_scan(body: ScanIn, user=Depends(require("gate_scanner", "registration_admin"))):
+    if body.token:
+        r = await db.registrations.find_one({"pass_token": body.token.strip()}, P)
+    elif body.code:
+        c = body.code.strip().upper()
+        r = await db.registrations.find_one({"$or": [{"code": c}, {"rider_code": c, "event_id": body.event_id,
+                                                                    "status": {"$in": ["CONFIRMED", "CHECKED_IN"]}}]}, P)
+    else:
+        raise HTTPException(400, "Scan a QR or enter a code")
+    if not r:
+        return {"result": "invalid", "message": "Pass not recognised"}
+    rider = await db.users.find_one({"id": r["rider_id"]}, {"_id": 0, "name": 1, "rider_code": 1, "photo_path": 1,
+                                                            "blood_group": 1, "motorcycles": 1})
+    info = {"registration_code": r["code"], "rider_name": r["rider_name"], "rider_code": r["rider_code"],
+            "package": r["package_name"], "club": r.get("club_name") or "Independent",
+            "photo_path": (rider or {}).get("photo_path"), "blood_group": (rider or {}).get("blood_group"),
+            "bike_reg_no": ((rider or {}).get("motorcycles") or [{}])[0].get("reg_no"), "checked_in_at": r.get("checked_in_at")}
+    if r["event_id"] != body.event_id:
+        res = ("wrong_event", "This pass belongs to another event")
+    elif r.get("pass_status") == "revoked":
+        res = ("revoked", "This pass has been revoked")
+    elif r["status"] == "CHECKED_IN":
+        res = ("already_used", f"Already checked in at {r.get('checked_in_at', '')[:16].replace('T', ' ')} UTC")
+    elif r["status"] != "CONFIRMED":
+        res = ("not_confirmed", f"Registration is {r['status'].replace('_', ' ').lower()}")
+    else:
+        res = ("valid", "Valid pass – admit rider")
+    if body.commit and res[0] == "valid":
+        upd = await db.registrations.update_one({"id": r["id"], "status": "CONFIRMED"},
+                                                {"$set": {"status": "CHECKED_IN", "checked_in_at": now_iso(),
+                                                          "checked_in_gate": body.gate, "checked_in_by": user["name"]}})
+        res = ("checked_in", "Checked in – welcome to NERM!") if upd.modified_count else ("already_used", "Already checked in")
+    if body.commit or res[0] != "valid":
+        await db.gate_scans.insert_one({"id": new_id(), "event_id": body.event_id, "registration_id": r["id"],
+                                        "registration_code": r["code"], "rider_code": r["rider_code"],
+                                        "rider_name": r["rider_name"], "result": res[0], "gate": body.gate,
+                                        "operator_id": user["id"], "operator_name": user["name"], "scanned_at": now_iso()})
+    return {"result": res[0], "message": res[1], "registration_id": r["id"], **info}
+
+
+@router.get("/gate/recent")
+async def gate_recent(event_id: str, user=Depends(require("gate_scanner", "registration_admin"))):
+    items = await db.gate_scans.find({"event_id": event_id}, P).sort("scanned_at", -1).limit(30).to_list(30)
+    checked = await db.registrations.count_documents({"event_id": event_id, "status": "CHECKED_IN"})
+    confirmed = await db.registrations.count_documents({"event_id": event_id, "status": {"$in": ["CONFIRMED", "CHECKED_IN"]}})
+    return {"items": items, "checked_in": checked, "expected": confirmed}

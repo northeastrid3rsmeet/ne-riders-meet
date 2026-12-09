@@ -1,0 +1,134 @@
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Bike, HelpCircle, Home, IdCard, LayoutDashboard, LogOut, Menu, ScanLine, Ticket, User, Users } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+import { Avatar, Logo } from "@/components/common";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { hasRole } from "@/lib/api";
+
+const links = (user) => [
+  { to: "/", label: "Home", icon: Home, end: true },
+  { to: "/register", label: "Register", icon: Bike },
+  { to: "/clubs", label: "Clubs", icon: Users },
+  { to: "/help", label: "Help", icon: HelpCircle },
+  ...(user ? [{ to: "/profile", label: "My NERM", icon: Ticket }] : []),
+  ...(user?.roles?.length ? [{ to: "/admin", label: "Admin", icon: LayoutDashboard }] : []),
+];
+
+const navCls = ({ isActive }) =>
+  `flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${isActive ? "bg-accent text-accent-foreground" : "text-foreground/80 hover:bg-secondary"}`;
+
+function UserMenu({ user, signOut }) {
+  const nav = useNavigate();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="rounded-full ring-offset-2 focus:outline-none focus:ring-2 focus:ring-primary" data-testid="user-menu-trigger">
+        <Avatar path={user.photo_path} name={user.name} className="h-9 w-9 text-sm" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel>
+          <p className="truncate">{user.name}</p>
+          <p className="text-xs font-normal text-muted-foreground">{user.rider_code}</p>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => nav("/profile")} data-testid="menu-profile"><User className="mr-2 h-4 w-4" />Profile</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => nav("/id-card")} data-testid="menu-id-card"><IdCard className="mr-2 h-4 w-4" />Digital Rider ID</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => nav("/bookings")} data-testid="menu-bookings"><Ticket className="mr-2 h-4 w-4" />My bookings</DropdownMenuItem>
+        {hasRole(user, "gate_scanner", "registration_admin") && (
+          <DropdownMenuItem onClick={() => nav("/gate")} data-testid="menu-gate"><ScanLine className="mr-2 h-4 w-4" />Gate scanner</DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => { signOut(); nav("/"); }} data-testid="menu-logout"><LogOut className="mr-2 h-4 w-4" />Log out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function TopNav() {
+  const { user, signOut } = useAuth();
+  return (
+    <header className="sticky top-0 z-40 border-b bg-white/95 backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
+        <Link to="/" className="flex items-center gap-2" data-testid="nav-logo"><Logo className="h-11" /></Link>
+        <nav className="hidden flex-1 items-center justify-center gap-1 lg:flex">
+          {links(user).map((l) => (
+            <NavLink key={l.to} to={l.to} end={l.end} className={navCls} data-testid={`nav-${l.label.toLowerCase().replace(/\s/g, "-")}`}>
+              <l.icon className="h-4 w-4 text-primary" />{l.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-2">
+          {user ? <UserMenu user={user} signOut={signOut} /> : (
+            <>
+              <Button asChild variant="ghost" size="sm" data-testid="nav-login"><Link to="/login">Log in</Link></Button>
+              <Button asChild size="sm" data-testid="nav-signup"><Link to="/signup">Create profile</Link></Button>
+            </>
+          )}
+          <Sheet>
+            <SheetTrigger className="rounded-md border p-2 lg:hidden" aria-label="Menu" data-testid="mobile-menu-trigger"><Menu className="h-5 w-5" /></SheetTrigger>
+            <SheetContent side="left" className="w-72">
+              <div className="mb-6"><Logo className="h-14" /></div>
+              <nav className="flex flex-col gap-1">
+                {links(user).map((l) => (
+                  <NavLink key={l.to} to={l.to} end={l.end} className={navCls}><l.icon className="h-4 w-4 text-primary" />{l.label}</NavLink>
+                ))}
+              </nav>
+            </SheetContent>
+          </Sheet>
+        </div>
+      </div>
+      <div className="tribal-thin" />
+    </header>
+  );
+}
+
+export function Footer() {
+  const { site } = useAuth();
+  const s = site?.settings || {};
+  return (
+    <footer className="mt-20">
+      <div className="tribal-band" />
+      <div className="tribal-pattern text-[#f4e7d3]">
+        <div className="mx-auto grid max-w-7xl gap-8 px-6 py-12 md:grid-cols-3">
+          <div>
+            <p className="font-display text-xl font-bold text-[var(--mustard)]">{s.site_name || "North East Riders Meet"}</p>
+            <p className="mt-2 text-sm italic opacity-80">“{s.tagline || "When we meet, we Grow"}”</p>
+          </div>
+          <div className="text-sm">
+            <p className="mb-2 font-semibold text-[var(--mustard)]">Quick links</p>
+            <div className="flex flex-col gap-1 opacity-90">
+              <Link to="/register" className="hover:underline">Register for NERM</Link>
+              <Link to="/help" className="hover:underline">Help & FAQs</Link>
+              <Link to="/clubs" className="hover:underline">Clubs directory</Link>
+            </div>
+          </div>
+          <div className="text-sm">
+            <p className="mb-2 font-semibold text-[var(--mustard)]">Contact</p>
+            <div className="flex flex-col gap-1 opacity-90">
+              {s.contact_email && <a href={`mailto:${s.contact_email}`}>{s.contact_email}</a>}
+              {s.contact_phone && <span>{s.contact_phone}</span>}
+              {s.whatsapp && <a href={`https://wa.me/${s.whatsapp.replace(/\D/g, "")}`}>WhatsApp</a>}
+              {s.facebook && <a href={s.facebook} target="_blank" rel="noreferrer">Facebook</a>}
+              {s.instagram && <a href={s.instagram} target="_blank" rel="noreferrer">Instagram</a>}
+              {s.youtube && <a href={s.youtube} target="_blank" rel="noreferrer">YouTube</a>}
+            </div>
+          </div>
+        </div>
+        <p className="border-t border-white/10 py-4 text-center text-xs opacity-70">© {new Date().getFullYear()} {s.footer_text || "North East Riders Meet"}</p>
+      </div>
+    </footer>
+  );
+}
+
+export default function SiteLayout() {
+  return (
+    <div className="flex min-h-screen flex-col">
+      <TopNav />
+      <main className="flex-1"><Outlet /></main>
+      <Footer />
+    </div>
+  );
+}

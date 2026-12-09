@@ -1,57 +1,76 @@
-import { useEffect } from "react";
-import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Toaster } from "@/components/ui/sonner";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
+import SiteLayout from "@/components/SiteLayout";
+import { Spinner } from "@/components/common";
+import Landing from "@/pages/Landing";
+import { Login, Signup } from "@/pages/Auth";
+import Profile from "@/pages/Profile";
+import DigitalId from "@/pages/DigitalId";
+import Register from "@/pages/Register";
+import { BookingDetail, Bookings } from "@/pages/Bookings";
+import { Clubs, Help, HelpArticle } from "@/pages/Public";
+import AdminLayout from "@/pages/admin/AdminLayout";
+import AdminDashboard from "@/pages/admin/AdminDashboard";
+import AdminRegistrations from "@/pages/admin/AdminRegistrations";
+import AdminPayments from "@/pages/admin/AdminPayments";
+import AdminEvents from "@/pages/admin/AdminEvents";
+import AdminClubs from "@/pages/admin/AdminClubs";
+import AdminMembers from "@/pages/admin/AdminMembers";
+import AdminContent, { AdminAudit, AdminReports } from "@/pages/admin/AdminContent";
+import GateScanner from "@/pages/admin/GateScanner";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
-
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    // The marker attribute below lets the platform probe detect the stock splash — remove it with this page
-    <div data-emergent-splash>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
-
-function App() {
-  return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </div>
-  );
+function Private({ children, staff = false }) {
+  const { user, loading } = useAuth();
+  const loc = useLocation();
+  if (loading) return <Spinner />;
+  if (!user) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
+  if (staff && !user.roles?.length) return <Navigate to="/profile" replace />;
+  return children;
 }
 
-export default App;
+function Guest({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <Spinner />;
+  return user ? <Navigate to="/profile" replace /> : children;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<SiteLayout />}>
+            <Route path="/" element={<Landing />} />
+            <Route path="/login" element={<Guest><Login /></Guest>} />
+            <Route path="/signup" element={<Guest><Signup /></Guest>} />
+            <Route path="/help" element={<Help />} />
+            <Route path="/help/:slug" element={<HelpArticle />} />
+            <Route path="/clubs" element={<Clubs />} />
+            <Route path="/profile" element={<Private><Profile /></Private>} />
+            <Route path="/id-card" element={<Private><DigitalId /></Private>} />
+            <Route path="/register" element={<Private><Register /></Private>} />
+            <Route path="/bookings" element={<Private><Bookings /></Private>} />
+            <Route path="/bookings/:id" element={<Private><BookingDetail /></Private>} />
+            <Route path="/gate" element={<Private staff><div className="px-4 py-6"><GateScanner /></div></Private>} />
+            <Route path="/admin" element={<Private staff><AdminLayout /></Private>}>
+              <Route index element={<AdminDashboard />} />
+              <Route path="verification" element={<AdminRegistrations queue />} />
+              <Route path="registrations" element={<AdminRegistrations />} />
+              <Route path="payments" element={<AdminPayments />} />
+              <Route path="gate" element={<GateScanner />} />
+              <Route path="events" element={<AdminEvents />} />
+              <Route path="clubs" element={<AdminClubs />} />
+              <Route path="members" element={<AdminMembers />} />
+              <Route path="content" element={<AdminContent />} />
+              <Route path="reports" element={<AdminReports />} />
+              <Route path="audit" element={<AdminAudit />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+        <Toaster richColors position="top-center" />
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}
