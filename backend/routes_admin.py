@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from core import ROLES, audit, csv_safe, current_user, db, mod_clubs, spoc_states, has_role, hash_pw, is_staff, new_id, now_iso, paging, public_user, require
 from logic import ACTIVE_REG, confirm_booking, event_or_404, expire_overdue, profile_missing, push_history, recalc_amount, refresh_booking
+from notify_mail import payment_verified, registration_verified
 from routes_public import ProfileIn, apply_profile, booking_detail
 
 router = APIRouter(prefix="/api/admin")
@@ -149,6 +150,8 @@ async def decide(reg_id: str, body: DecisionIn, user=Depends(REVIEWERS)):
     await audit(user, f"verification.{body.decision}", "registration", reg_id, before={"status": r["status"]},
                 after={"status": new}, reason=body.remarks)
     await refresh_booking(r["booking_id"], user)
+    if new == "VERIFIED":
+        await registration_verified({**r, "status": new})
     return {"ok": True, "status": new}
 
 
@@ -247,6 +250,7 @@ async def payment_decision(booking_id: str, body: PayDecisionIn, user=Depends(FI
         if not res.modified_count:
             raise HTTPException(400, "This payment was already processed")
         await confirm_booking(b, user)
+        await payment_verified(booking_id)
         await audit(user, "payment.approved", "booking", booking_id, after={"utr": b["payment"]["utr"]}, reason=body.reason)
     else:
         if not body.reason.strip():

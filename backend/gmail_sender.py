@@ -81,4 +81,18 @@ async def send_gmail(to: list[str], subject: str, html: str, from_name: str, rep
     r = await call_provider(os.environ["GMAIL_CONNECTION_ID"], "POST", f"{GMAIL}/messages/send", json={"raw": raw})
     if r.status_code >= 300:
         raise ConnectorError("provider_error", f"Gmail send failed: {r.status_code} {r.text[:200]}")
-    return r.json().get("id", "")
+    body = r.json()
+    return f"gmail:{body.get('id', '')}:{body.get('threadId', '')}"
+
+
+async def bounced_recipients(thread_id: str) -> list[str]:
+    r = await call_provider(os.environ["GMAIL_CONNECTION_ID"], "GET", f"{GMAIL}/threads/{thread_id}",
+                            params=[("format", "metadata"), ("metadataHeaders", "From"), ("metadataHeaders", "X-Failed-Recipients")])
+    if r.status_code >= 300:
+        raise ConnectorError("provider_error", f"Gmail thread read failed: {r.status_code}")
+    failed = set()
+    for m in r.json().get("messages", []):
+        h = {x["name"].lower(): x["value"] for x in m.get("payload", {}).get("headers", [])}
+        if "mailer-daemon" in h.get("from", "").lower() or "postmaster" in h.get("from", "").lower():
+            failed |= {a.strip().lower() for a in h.get("x-failed-recipients", "").split(",") if a.strip()}
+    return sorted(failed)

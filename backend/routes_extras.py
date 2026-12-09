@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from core import audit, current_user, db, has_role, hash_pw, new_id, now, now_iso, require, user_from_auth, verify_pw
-from emailer import EMAIL_FROM_NAME, send_email
+from emailer import EMAIL_FROM_NAME, _is_test, send_email
+from gmail_sender import bounced_recipients
 from routes_public import check_captcha
 from storage import APP_NAME, get_object, put_object
 
@@ -210,14 +211,44 @@ async def email_sos(s: dict, emails: list[str]):
             f'<table role="presentation">{rows}</table>'
             f'<p style="margin-top:16px"><b>Open the NERM app → SOS Monitor</b> to acknowledge and resolve this alert.</p>'
             f'<p style="font-size:12px;color:#888;margin-top:24px">Sent by {escape(EMAIL_FROM_NAME)}. We never ask for your password by email.</p></td></tr></table>')
+    ref = None
     try:
         sent = await send_email(to=emails, subject=f"SOS: {s['rider_name']} needs help", html=html, idempotency_key=f"sos-{s['id']}-{s.get('updates', 0)}")
         status = "sent" if sent is not None else "none"
+        ref = sent
     except Exception as exc:
         logger.warning("SOS email failed: %s", exc)
         status = "failed"
-    await db.sos.update_one({"id": s["id"]}, {"$set": {"email_status": status}})
+    upd = {"email_status": status}
+    if ref and ref.startswith("gmail:"):
+        upd |= {"email_via": "gmail", "email_to": [e for e in emails if not _is_test(e)]}
+        await db.sos.update_one({"id": s["id"]}, {"$set": upd, "$addToSet": {"email_threads": ref.split(":")[2]}})
+    else:
+        if ref:
+            upd["email_via"] = "backup"
+        await db.sos.update_one({"id": s["id"]}, {"$set": upd})
     return status
+
+
+async def check_bounces(s: dict) -> dict:
+    last = s.get("bounce_checked_at") or ""
+    if not s.get("email_threads") or last > (now() - timedelta(seconds=60)).isoformat() or s["created_at"] < (now() - timedelta(days=3)).isoformat():
+        return s
+    try:
+        failed = set()
+        for th in s["email_threads"]:
+            failed |= set(await bounced_recipients(th))
+    except Exception as exc:
+        logger.warning("bounce check failed: %s", exc)
+        return s
+    contacts = []
+    for e in sorted(failed):
+        u = await db.users.find_one({"email": e}, {"_id": 0, "name": 1, "phone": 1}) or \
+            await db.support_contacts.find_one({"email": e}, {"_id": 0, "name": 1, "phone": 1}) or {}
+        contacts.append({"email": e, "name": u.get("name"), "phone": u.get("phone")})
+    upd = {"bounced": contacts, "bounce_checked_at": now_iso()}
+    await db.sos.update_one({"id": s["id"]}, {"$set": upd})
+    return {**s, **upd}
 
 
 async def alert_staff(s: dict, user: dict, text: str) -> dict:
@@ -272,7 +303,9 @@ def sos_scope(user: dict) -> dict:
 @router.get("/sos")
 async def list_sos(status: str | None = None, user=Depends(current_user)):
     m = sos_scope(user) | ({"status": status} if status else {})
-    return await db.sos.find(m, P).sort("created_at", -1).limit(200).to_list(200)
+    items = await db.sos.find(m, P).sort("created_at", -1).limit(200).to_list(200)
+    items[:10] = await asyncio.gather(*(check_bounces(s) for s in items[:10]))
+    return items
 
 
 @router.post("/sos/{sid}/location")

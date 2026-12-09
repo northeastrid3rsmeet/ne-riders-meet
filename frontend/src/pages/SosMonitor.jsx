@@ -26,6 +26,18 @@ function SosRow({ s, reload }) {
         {(s.emergency_contacts || []).length > 0 && <p className="text-xs text-muted-foreground sm:col-span-2">Emergency contacts: {s.emergency_contacts.map((c) => `${c.name || ""} ${c.phone || ""}`.trim()).join(" · ")}</p>}
         {s.acknowledged_by && <p className="text-xs text-muted-foreground">Acknowledged by {s.acknowledged_by}</p>}
         {s.resolved_by && <p className="text-xs text-muted-foreground">Resolved by {s.resolved_by}</p>}
+        <p className="text-xs text-muted-foreground sm:col-span-2" data-testid={`sos-email-${s.id}`}>
+          Email: {{ sent: `sent${s.email_via === "gmail" ? " from the NERM Gmail" : s.email_via === "backup" ? " from the backup address" : ""}`, failed: "could not be sent", pending: "sending…", none: "no email recipients" }[s.email_status] || "—"}
+          {s.email_to?.length ? ` to ${s.email_to.length} responder${s.email_to.length === 1 ? "" : "s"}` : ""}
+        </p>
+        {s.bounced?.length > 0 && (
+          <div className="rounded-md border border-[#f6cccc] bg-[#fef2f2] p-3 text-sm text-[#991b1b] sm:col-span-2" data-testid={`sos-bounced-${s.id}`}>
+            <p className="font-semibold">Email bounced – phone these responders:</p>
+            {s.bounced.map((b) => (
+              <p key={b.email} className="mt-1">{b.name || b.email}{b.phone ? <> · <a href={`tel:${b.phone}`} className="font-semibold underline">{b.phone}</a></> : " · no phone on file"} <span className="text-xs opacity-75">({b.email})</span></p>
+            ))}
+          </div>
+        )}
       </div>
       {s.status !== "resolved" && <div className="mt-3 flex gap-2">
         {s.status === "open" && <Button size="sm" variant="outline" onClick={() => set("acknowledged")} data-testid={`sos-ack-${s.id}`}>Acknowledge</Button>}
