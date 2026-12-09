@@ -210,8 +210,8 @@ async def email_sos(s: dict, emails: list[str]):
             f'<p style="margin-top:16px"><b>Open the NERM app → SOS Monitor</b> to acknowledge and resolve this alert.</p>'
             f'<p style="font-size:12px;color:#888;margin-top:24px">Sent by {escape(EMAIL_FROM_NAME)}. We never ask for your password by email.</p></td></tr></table>')
     try:
-        await send_email(to=emails, subject=f"SOS: {s['rider_name']} needs help", html=html, idempotency_key=f"sos-{s['id']}-{s.get('updates', 0)}")
-        status = "sent"
+        sent = await send_email(to=emails, subject=f"SOS: {s['rider_name']} needs help", html=html, idempotency_key=f"sos-{s['id']}-{s.get('updates', 0)}")
+        status = "sent" if sent is not None else "none"
     except Exception as exc:
         logger.warning("SOS email failed: %s", exc)
         status = "failed"
@@ -495,7 +495,9 @@ async def anonymize(uid: str, actor: dict):
         raise HTTPException(404, "Account not found")
     if "super_admin" in (u.get("roles") or []):
         raise HTTPException(400, "A super admin account cannot be deleted")
-    if await db.registrations.find_one({"rider_id": uid, "status": {"$in": OPEN_REG}}):
+    today = now().date().isoformat()
+    past = [e["id"] for e in await db.events.find({"$or": [{"end_date": {"$lt": today}}, {"status": {"$in": ["completed", "archived"]}}]}, {"_id": 0, "id": 1}).to_list(500)]
+    if await db.registrations.find_one({"rider_id": uid, "status": {"$in": OPEN_REG}, "event_id": {"$nin": past}}):
         raise HTTPException(400, "This rider has an active NERM registration. Cancel or transfer it before deleting the account.")
     await db.users.replace_one({"id": uid}, {
         "id": uid, "rider_code": u["rider_code"], "name": "Deleted rider", "email": f"deleted-{uid}@deleted.invalid",

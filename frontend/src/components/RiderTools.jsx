@@ -82,7 +82,11 @@ export function SosDialog({ open, setOpen }) {
       window.dispatchEvent(new Event("nerm-sos"));
       setOpen(false); setMsg("");
       const pos = await posP;
-      if (pos) { await api.post(`/sos/${r.id}/location`, pos).catch(() => {}); window.dispatchEvent(new Event("nerm-sos")); }
+      if (pos) {
+        try { await api.post(`/sos/${r.id}/location`, pos); toast.success("Your location was added to the SOS"); }
+        catch { toast.error("Couldn't add your location – tap 'Share location' on the SOS banner", { duration: 10000 }); }
+        window.dispatchEvent(new Event("nerm-sos"));
+      }
       else toast.warning("Your location wasn't shared – tap 'Share location' on the SOS banner");
     } catch (e) { toast.error(`${errMsg(e)}. Please call 112 or your club directly.`); } finally { setBusy(false); }
   };

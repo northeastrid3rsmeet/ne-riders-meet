@@ -99,7 +99,7 @@ function SiteSettings() {
         <p className="font-semibold sm:col-span-2">Emails sent by the app (SOS alerts, password reset codes)</p>
         <Field label="Sender name"><Input value={f.email_from_name || ""} onChange={(e) => setF({ ...f, email_from_name: e.target.value })} placeholder="North East Riders Meet" data-testid="email-from-name" /></Field>
         <Field label="Reply-to email (replies go here)"><Input type="email" value={f.email_reply_to || ""} onChange={(e) => setF({ ...f, email_reply_to: e.target.value })} placeholder="team@nerm.online" data-testid="email-reply-to" /></Field>
-        <p className="text-xs text-muted-foreground sm:col-span-2">Emails go out from the platform's secure sending address with this sender name; riders' replies reach the reply-to email.</p>
+        <p className="text-xs text-muted-foreground sm:col-span-2">Emails are sent from the connected NERM Gmail (northeastridersmeet@gmail.com) with this sender name. If Gmail is ever unavailable, the platform's backup address is used so SOS alerts still arrive.</p>
       </div>
       <Button onClick={save} data-testid="settings-save">Save site content</Button>
     </div>

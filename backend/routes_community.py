@@ -305,6 +305,7 @@ async def approve_transfer(tr: dict, body: dict, user: dict):
             await db.bookings.update_one({"id": r["booking_id"]}, {"$pull": {"rider_ids": t["id"]}})
         await db.transfers.update_many({"cancelled_by": tr["id"]}, {"$set": {"status": "pending"}, "$unset": {"cancelled_by": "", "remarks": ""}})
         await db.notifications.delete_many({"ref": tr["id"]})
+        await db.transfers.update_one({"id": tr["id"]}, {"$set": {"status": "processing"}, "$unset": {"decided_by": "", "decided_at": ""}})
         raise
 
 
