@@ -9,7 +9,9 @@ import Profile from "@/pages/Profile";
 import DigitalId from "@/pages/DigitalId";
 import Register from "@/pages/Register";
 import { BookingDetail, Bookings } from "@/pages/Bookings";
-import { Clubs, Help, HelpArticle } from "@/pages/Public";
+import { Help, HelpArticle } from "@/pages/Public";
+import { ClubDetail, Clubs } from "@/pages/ClubsPages";
+import AdminSupport, { AdminTransfers } from "@/pages/admin/AdminCommunity";
 import AdminLayout from "@/pages/admin/AdminLayout";
 import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminRegistrations from "@/pages/admin/AdminRegistrations";
@@ -47,6 +49,7 @@ export default function App() {
             <Route path="/help" element={<Help />} />
             <Route path="/help/:slug" element={<HelpArticle />} />
             <Route path="/clubs" element={<Clubs />} />
+            <Route path="/clubs/:id" element={<ClubDetail />} />
             <Route path="/profile" element={<Private><Profile /></Private>} />
             <Route path="/id-card" element={<Private><DigitalId /></Private>} />
             <Route path="/register" element={<Private><Register /></Private>} />
@@ -63,6 +66,8 @@ export default function App() {
               <Route path="clubs" element={<AdminClubs />} />
               <Route path="members" element={<AdminMembers />} />
               <Route path="content" element={<AdminContent />} />
+              <Route path="transfers" element={<AdminTransfers />} />
+              <Route path="support" element={<AdminSupport />} />
               <Route path="reports" element={<AdminReports />} />
               <Route path="audit" element={<AdminAudit />} />
             </Route>

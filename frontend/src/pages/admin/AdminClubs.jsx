@@ -17,11 +17,12 @@ function Members({ club }) {
   const setStatus = async (id, status) => { try { await api.post(`/admin/members/${id}/club-status`, { status }); toast.success("Updated"); load(); } catch (e) { toast.error(errMsg(e)); } };
   if (!items) return <Spinner />;
   if (!items.length) return <Empty title="No riders have selected this club yet" />;
+  items.sort((a, b) => (a.club_status === "pending" ? -1 : 0) - (b.club_status === "pending" ? -1 : 0));
   return (
     <div className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border" data-testid="club-members">
       {items.map((m) => (
         <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-          <span><b>{m.name}</b> <span className="text-xs text-muted-foreground">{m.rider_code} · {m.phone} {m.membership_ref && `· #${m.membership_ref}`}</span></span>
+          <span><b>{m.name}</b> <span className="text-xs text-muted-foreground">{m.rider_code} · {m.phone} {m.membership_ref && `· #${m.membership_ref}`}</span>{m.join_message && <span className="block text-xs">“{m.join_message}”</span>}</span>
           <span className="flex items-center gap-2">
             <StatusPill status={m.club_status} />
             {m.club_status !== "verified" && <Button size="sm" onClick={() => setStatus(m.id, "verified")} data-testid={`member-verify-${m.rider_code}`}>Verify</Button>}
@@ -71,7 +72,7 @@ export default function AdminClubs() {
   const spec = [["name", "Club name"], ["code", "Club code"], ["state_id", "State", "select", states.map((s) => ({ value: s.id, label: s.name }))],
     ["club_type", "Type", "select", [{ value: "NEAR", label: "NEAR club" }, { value: "NON_NEAR", label: "Non-NEAR North East club" }]],
     ["city", "City"], ["status", "Status", "select", [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }]],
-    ["contact_name", "Contact person"], ["contact_phone", "Contact phone"], ["founded_year", "Founded", "number"], ["description", "Description", "textarea"]];
+    ["contact_name", "Contact person"], ["contact_phone", "Contact phone"], ["whatsapp", "Club WhatsApp"], ["founded_year", "Founded", "number"], ["description", "Description", "textarea"]];
   return (
     <div>
       <PageHeader title="Clubs & states" sub="Club master, membership verification and state mapping.">
@@ -87,7 +88,7 @@ export default function AdminClubs() {
                 <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm" data-testid={`admin-club-${c.id}`}>
                   <span><b>{c.name}</b><span className="block text-xs text-muted-foreground">{c.club_type === "NEAR" ? "NEAR" : "Non-NEAR"} · {stateName(c.state_id)} · {c.status}</span></span>
                   <span className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setMembers(c)} data-testid={`club-members-${c.id}`}>Members</Button>
+                    <Button size="sm" variant="outline" onClick={() => setMembers(c)} data-testid={`club-members-${c.id}`}>Members & join requests</Button>
                     {admin && <Button size="sm" variant="ghost" onClick={() => setEdit(c)} data-testid={`club-edit-${c.id}`}>Edit</Button>}
                   </span>
                 </div>
@@ -101,7 +102,8 @@ export default function AdminClubs() {
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader><DialogTitle>{edit?.id ? "Edit club" : "New club"}</DialogTitle></DialogHeader>
           {edit && <div className="space-y-4"><FormGrid spec={spec} value={edit} onChange={setEdit} />
-            <ImageUpload label="Club logo" path={edit.logo_path} purpose="club_logo" onUploaded={(p) => setEdit({ ...edit, logo_path: p })} />
+            <ImageUpload label="Club logo" path={edit.logo_path} purpose="club_logo" onUploaded={(p) => setEdit({ ...edit, logo_path: p })} testId="club-logo-upload" />
+            <ImageUpload label="Club cover image" path={edit.cover_path} purpose="club_logo" onUploaded={(p) => setEdit({ ...edit, cover_path: p })} testId="club-cover-upload" />
             <Button onClick={save} data-testid="club-save">Save club</Button></div>}
         </DialogContent>
       </Dialog>

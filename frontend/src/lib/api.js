@@ -10,6 +10,15 @@ api.interceptors.request.use((cfg) => {
   return cfg;
 });
 
+api.interceptors.response.use((r) => r, (err) => {
+  const url = err?.config?.url || "";
+  if (err?.response?.status === 401 && localStorage.getItem("nerm_token") && !url.startsWith("/auth/")) {
+    localStorage.removeItem("nerm_token");
+    window.location.href = "/login";
+  }
+  return Promise.reject(err);
+});
+
 export const errMsg = (e) => {
   const d = e?.response?.data?.detail;
   if (Array.isArray(d)) return d.map((x) => x.msg).join(", ");

@@ -45,8 +45,9 @@ def verify_pw(pw: str, hashed: str) -> bool:
         return False
 
 
-def make_token(user_id: str) -> str:
-    return jwt.encode({"sub": user_id, "exp": now() + timedelta(days=7)}, JWT_SECRET, algorithm="HS256")
+def make_token(user: dict) -> str:
+    return jwt.encode({"sub": user["id"], "v": user.get("token_version", 0), "exp": now() + timedelta(days=7)},
+                      JWT_SECRET, algorithm="HS256")
 
 
 async def user_from_auth(authorization: str | None) -> dict:
@@ -59,6 +60,11 @@ async def user_from_auth(authorization: str | None) -> dict:
     user = await db.users.find_one({"id": payload["sub"]}, NO_ID)
     if not user or user.get("status") == "disabled":
         raise HTTPException(401, "Account not available")
+    if payload.get("v", 0) != user.get("token_version", 0):
+        raise HTTPException(401, "Session ended, please log in again")
+    seen = (now() - timedelta(seconds=60)).isoformat()
+    if (user.get("last_seen_at") or "") < seen:
+        await db.users.update_one({"id": user["id"]}, {"$set": {"last_seen_at": now_iso()}})
     return user
 
 
@@ -84,7 +90,15 @@ def require(*roles: str):
 
 
 def public_user(u: dict) -> dict:
-    return {k: v for k, v in u.items() if k not in ("password_hash", "_id")}
+    return {k: v for k, v in u.items() if k not in ("password_hash", "_id", "token_version")}
+
+
+def csv_safe(v):
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+INACTIVE_UNSET = {"active_key": ""}
 
 
 async def next_seq(name: str) -> int:

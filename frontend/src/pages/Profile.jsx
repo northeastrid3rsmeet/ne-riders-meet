@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Avatar, Empty, Field, Spinner, StatusPill } from "@/components/common";
 import ProfileEditor from "@/components/ProfileEditor";
 import PassCard from "@/components/PassCard";
+import SupportPanel, { TransferButton } from "@/components/SupportPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -77,6 +78,13 @@ function MyNerm({ user }) {
                 <Button size="sm" onClick={async () => { await api.post(`/registrations/${r.id}/resubmit`); toast.success("Resubmitted for verification"); setRegs(null); api.get("/me/registrations").then((x) => setRegs(x.data)); }} data-testid={`resubmit-${r.id}`}>I've updated my details – resubmit</Button>
               )}
               <Button asChild variant="ghost" size="sm"><Link to="/register">Register for a friend</Link></Button>
+              {r.status === "CONFIRMED" && <TransferButton reg={r} />}
+              {["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING"].includes(r.status) && (
+                <Button size="sm" variant="ghost" className="text-destructive" data-testid={`withdraw-${r.id}`} onClick={async () => {
+                  if (!window.confirm("Withdraw your registration from this booking?")) return;
+                  try { await api.post(`/registrations/${r.id}/withdraw`); toast.success("Withdrawn"); setRegs(null); api.get("/me/registrations").then((x) => setRegs(x.data)); } catch (e) { toast.error(errMsg(e)); }
+                }}>Withdraw</Button>
+              )}
             </div>
           </div>
           <PassCard reg={r} rider={user} />
@@ -123,7 +131,7 @@ function Security() {
   const [f, setF] = useState({ current_password: "", new_password: "" });
   const save = async (e) => {
     e.preventDefault();
-    try { await api.post("/auth/change-password", f); toast.success("Password changed"); setF({ current_password: "", new_password: "" }); } catch (err) { toast.error(errMsg(err)); }
+    try { const r = await api.post("/auth/change-password", f); localStorage.setItem("nerm_token", r.data.token); toast.success("Password changed – other devices are signed out"); setF({ current_password: "", new_password: "" }); } catch (err) { toast.error(errMsg(err)); }
   };
   return (
     <form onSubmit={save} className="max-w-sm space-y-4">
@@ -138,6 +146,7 @@ export default function Profile() {
   const { user, refresh } = useAuth();
   const [params] = useSearchParams();
   const [clubName, setClubName] = useState(null);
+  const [tab, setTab] = useState(null);
   useEffect(() => {
     if (user?.club_id) api.get("/clubs").then((r) => setClubName(r.data.find((c) => c.id === user.club_id)?.name));
   }, [user?.club_id]);
@@ -152,11 +161,12 @@ export default function Profile() {
           <span>Complete your profile to register for NERM. Missing: <b>{missing.join(", ")}</b></span>
         </div>
       )}
-      <Tabs defaultValue={params.get("edit") || missing.length ? "details" : "nerm"} className="mt-6">
+      <Tabs value={tab || params.get("tab") || (params.get("edit") || missing.length ? "details" : "nerm")} onValueChange={setTab} className="mt-6">
         <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-secondary p-1">
           <TabsTrigger value="nerm" data-testid="tab-mynerm"><Ticket className="mr-1.5 h-4 w-4" />My NERM</TabsTrigger>
           <TabsTrigger value="details" data-testid="tab-details">Profile details</TabsTrigger>
           <TabsTrigger value="attendance" data-testid="tab-attendance">Attendance history</TabsTrigger>
+          <TabsTrigger value="support" data-testid="tab-support">Support</TabsTrigger>
           <TabsTrigger value="security" data-testid="tab-security">Password</TabsTrigger>
         </TabsList>
         <div className="mt-4 rounded-lg border bg-card p-4 sm:p-6">
@@ -165,6 +175,7 @@ export default function Profile() {
             <ProfileEditor profile={user} onSave={async (b) => { await api.put("/me/profile", b); await refresh(); }} />
           </TabsContent>
           <TabsContent value="attendance" className="mt-0"><Attendance /></TabsContent>
+          <TabsContent value="support" className="mt-0"><SupportPanel user={user} /></TabsContent>
           <TabsContent value="security" className="mt-0"><Security /></TabsContent>
         </div>
       </Tabs>

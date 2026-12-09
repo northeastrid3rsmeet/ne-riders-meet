@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, CalendarCog, ClipboardCheck, FileText, History, LayoutDashboard, ListChecks, ScanLine, Users, UsersRound, Wallet } from "lucide-react";
+import { BarChart3, CalendarCog, ClipboardCheck, FileText, History, LayoutDashboard, LifeBuoy, ListChecks, Repeat, ScanLine, Users, UsersRound, Wallet } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Spinner } from "@/components/common";
@@ -17,6 +17,8 @@ const ITEMS = [
   { to: "/admin/gate", label: "Gate scanner", icon: ScanLine, roles: ["gate_scanner", "registration_admin"] },
   { to: "/admin/events", label: "Events & pricing", icon: CalendarCog, roles: ["registration_admin"] },
   { to: "/admin/clubs", label: "Clubs & states", icon: UsersRound, roles: ["registration_admin", "club_moderator", "state_spoc"] },
+  { to: "/admin/transfers", label: "Slot transfers", icon: Repeat, roles: ["registration_admin"] },
+  { to: "/admin/support", label: "Support & tickets", icon: LifeBuoy, roles: ["registration_admin", "club_moderator", "state_spoc"] },
   { to: "/admin/members", label: "Riders & roles", icon: Users, roles: ["registration_admin"] },
   { to: "/admin/content", label: "Site content & help", icon: FileText, roles: ["registration_admin"] },
   { to: "/admin/reports", label: "Reports", icon: BarChart3, roles: ["registration_admin", "finance_admin", "auditor"] },

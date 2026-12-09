@@ -49,7 +49,7 @@ function ListEditor({ title, items, setItems, fields, addLabel, testId }) {
   );
 }
 
-export default function ProfileEditor({ profile, onSave, showConsent = true }) {
+export default function ProfileEditor({ profile, onSave, showConsent = true, adminMode = false }) {
   const [f, setF] = useState(profile);
   const [states, setStates] = useState([]);
   const [clubs, setClubs] = useState([]);
@@ -94,13 +94,18 @@ export default function ProfileEditor({ profile, onSave, showConsent = true }) {
       <Field label="Address"><Textarea rows={2} value={f.address || ""} onChange={set("address")} data-testid="pf-address" /></Field>
       <div className="rounded-lg border p-4">
         <div className="mb-3 flex items-center gap-3"><p className="font-semibold">Club affiliation</p>{f.club_id && <StatusPill status={f.club_status || "pending"} testId="pf-club-status" />}</div>
+        {!adminMode ? (
+          <p className="text-sm" data-testid="pf-club-info">{f.club_id ? `${clubs.find((c) => c.id === f.club_id)?.name || "Your club"} – ` : "You are not in a club yet. "}
+            <a href="/clubs" className="font-medium text-primary underline">{f.club_id ? "change club" : "Find your club and send a join request"}</a>. Only approved club members can register for NERM.</p>
+        ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Club" hint="Leave empty if you ride independently. Changing club needs moderator verification.">
+          <Field label="Club" hint="Admin edit: changing the club resets membership to pending.">
             <Pick value={f.club_id || "none"} onChange={(v) => set("club_id")(v === "none" ? "" : v)} placeholder="Select club" testId="pf-club"
               options={[{ value: "none", label: "Independent rider (no club)" }, ...clubs.map((c) => ({ value: c.id, label: `${c.name}${c.club_type === "NON_NEAR" ? " (Non-NEAR)" : ""}` }))]} />
           </Field>
           <Field label="Club membership number (optional)"><Input value={f.membership_ref || ""} onChange={set("membership_ref")} data-testid="pf-membership" /></Field>
         </div>
+        )}
       </div>
       <ListEditor title="Emergency contacts" testId="pf-emergency" addLabel="Add contact" items={f.emergency_contacts || []}
         setItems={set("emergency_contacts")} fields={[["name", "Name"], ["relation", "Relation"], ["phone", "Phone"]]} />

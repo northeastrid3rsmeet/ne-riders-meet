@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { Bike, HelpCircle, Home, IdCard, LayoutDashboard, LogOut, Menu, ScanLine, Ticket, User, Users } from "lucide-react";
+import { Bell as BellIcon, Bike, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, ScanLine, Ticket, User, Users } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Logo } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { hasRole } from "@/lib/api";
+import { api, hasRole } from "@/lib/api";
 
 const links = (user) => [
   { to: "/", label: "Home", icon: Home, end: true },
@@ -20,6 +21,24 @@ const links = (user) => [
 
 const navCls = ({ isActive }) =>
   `flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${isActive ? "bg-accent text-accent-foreground" : "text-foreground/80 hover:bg-secondary"}`;
+
+function Bell() {
+  const [items, setItems] = useState([]);
+  useEffect(() => { api.get("/me/notifications").then((r) => setItems(r.data)).catch(() => {}); }, []);
+  const unread = items.filter((n) => !n.read).length;
+  return (
+    <DropdownMenu onOpenChange={(o) => { if (o && unread) { api.post("/me/notifications/read"); setItems(items.map((n) => ({ ...n, read: true }))); } }}>
+      <DropdownMenuTrigger className="relative rounded-md p-2 hover:bg-secondary" aria-label="Notifications" data-testid="notifications-bell">
+        <BellIcon className="h-5 w-5" />{unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary" />}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-80">
+        <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+        {!items.length && <p className="px-2 py-3 text-sm text-muted-foreground">Nothing yet</p>}
+        {items.slice(0, 10).map((n) => <p key={n.id} className="border-t px-2 py-2 text-sm">{n.text}</p>)}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 function UserMenu({ user, signOut }) {
   const nav = useNavigate();
@@ -37,6 +56,7 @@ function UserMenu({ user, signOut }) {
         <DropdownMenuItem onClick={() => nav("/profile")} data-testid="menu-profile"><User className="mr-2 h-4 w-4" />Profile</DropdownMenuItem>
         <DropdownMenuItem onClick={() => nav("/id-card")} data-testid="menu-id-card"><IdCard className="mr-2 h-4 w-4" />Digital Rider ID</DropdownMenuItem>
         <DropdownMenuItem onClick={() => nav("/bookings")} data-testid="menu-bookings"><Ticket className="mr-2 h-4 w-4" />My bookings</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => nav("/profile?tab=support")} data-testid="menu-support"><LifeBuoy className="mr-2 h-4 w-4" />Contact support</DropdownMenuItem>
         {hasRole(user, "gate_scanner", "registration_admin") && (
           <DropdownMenuItem onClick={() => nav("/gate")} data-testid="menu-gate"><ScanLine className="mr-2 h-4 w-4" />Gate scanner</DropdownMenuItem>
         )}
@@ -61,7 +81,7 @@ export function TopNav() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          {user ? <UserMenu user={user} signOut={signOut} /> : (
+          {user ? <><Bell /><UserMenu user={user} signOut={signOut} /></> : (
             <>
               <Button asChild variant="ghost" size="sm" data-testid="nav-login"><Link to="/login">Log in</Link></Button>
               <Button asChild size="sm" data-testid="nav-signup"><Link to="/signup">Create profile</Link></Button>

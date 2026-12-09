@@ -105,7 +105,7 @@ export default function Register() {
   const me = useMemo(() => ({ id: user.id, rider_code: user.rider_code, name: user.name, club: null, profile_missing: user.profile_missing }), [user]);
   useEffect(() => {
     if (!ev) return;
-    setRiders(mode === "club" ? [] : [{ ...me, package_id: ev.packages[0]?.id }]);
+    setRiders(mode === "club" ? [] : [{ ...me, package_id: ev.packages.find((p) => p.left !== 0)?.id }]);
     setClubId("");
   }, [mode, ev, me]);
 
@@ -131,7 +131,19 @@ export default function Register() {
   const modes = [["self", "For myself", User], ["friends", "With friends", UsersRound], ...(isMod ? [["club", "Club booking (bulk)", Users]] : [])];
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      <PageHeader title={`Register · ${ev.title}`} sub={`${ev.venue || "Venue TBA"} · Slots are held for ${ev.hold_hours || 48} hours once your payment window opens.`} />
+      <PageHeader title={`Register · ${ev.title}`} sub={`${ev.venue || "Venue TBA"} · Slots are held for ${ev.hold_hours || 48} hours once your payment window opens.`}>
+        {events.length > 1 && (
+          <Select value={ev.id} onValueChange={(v) => api.get(`/events/${v}`).then((r) => setEv(r.data))}>
+            <SelectTrigger className="w-64" data-testid="register-event-select"><SelectValue /></SelectTrigger>
+            <SelectContent>{events.map((e) => <SelectItem key={e.id} value={e.id}>{e.title}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+      </PageHeader>
+      {user.club_status !== "verified" && (
+        <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-club-warning">
+          {user.club_status === "pending" ? "Your club join request is waiting for moderator approval. You can register once it is approved." : <>Only approved club members can register. <Link to="/clubs" className="font-semibold underline">Find your club and send a join request</Link>.</>}
+        </div>
+      )}
       {user.profile_missing?.length > 0 && (
         <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-profile-warning">
           Your profile is incomplete ({user.profile_missing.join(", ")}). <Link to="/profile?edit=1" className="font-semibold underline">Complete it first</Link>.

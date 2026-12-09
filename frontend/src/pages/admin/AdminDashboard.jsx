@@ -26,8 +26,9 @@ const Breakdown = ({ title, data, testId }) => {
 export default function AdminDashboard() {
   const { eventId, event } = useAdmin();
   const [d, setD] = useState(null);
-  useEffect(() => { if (eventId) { setD(null); api.get("/admin/dashboard", { params: { event_id: eventId } }).then((r) => setD(r.data)); } }, [eventId]);
+  useEffect(() => { if (eventId) { setD(null); api.get("/admin/dashboard", { params: { event_id: eventId } }).then((r) => setD(r.data)).catch(() => setD("denied")); } }, [eventId]);
   if (!eventId) return <Empty title="No event yet" text="Create the first NERM event in Events & pricing." />;
+  if (d === "denied") return <Empty title="Nothing to show here yet" text="Your role has no club or state assigned, or the dashboard is not part of your role. Use the menu on the left." />;
   if (!d) return <Spinner />;
   const s = d.by_status;
   const confirmed = (s.CONFIRMED || 0) + (s.CHECKED_IN || 0);

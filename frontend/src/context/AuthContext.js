@@ -13,8 +13,8 @@ export function AuthProvider({ children }) {
     try {
       const r = await api.get("/auth/me");
       setUser(r.data);
-    } catch {
-      localStorage.removeItem("nerm_token");
+    } catch (e) {
+      if (e?.response?.status === 401) localStorage.removeItem("nerm_token");
       setUser(null);
     } finally {
       setLoading(false);
@@ -32,7 +32,7 @@ export function AuthProvider({ children }) {
     setUser(data.user);
     refresh();
   };
-  const signOut = () => { localStorage.removeItem("nerm_token"); setUser(null); };
+  const signOut = () => { api.post("/auth/logout").catch(() => {}).finally(() => localStorage.removeItem("nerm_token")); setUser(null); };
 
   return (
     <AuthCtx.Provider value={{ user, loading, refresh, signIn, signOut, site, loadSite }}>

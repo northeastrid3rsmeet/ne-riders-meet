@@ -36,7 +36,7 @@ async def expire_overdue():
     for b in overdue:
         await db.bookings.update_one({"id": b["id"], "status": "payment_pending"}, {"$set": {"status": "expired"}})
         await db.registrations.update_many({"booking_id": b["id"], "status": "PAYMENT_PENDING"},
-                                           {"$set": {"status": "EXPIRED", "updated_at": now_iso()}})
+                                           {"$set": {"status": "EXPIRED", "updated_at": now_iso()}, "$unset": {"active_key": ""}})
         await push_history(b["id"], "expired", "Payment window ended; slots released", None)
         await audit(None, "booking.expired", "booking", b["id"])
 
@@ -85,6 +85,16 @@ async def usage(event_id: str, field: str) -> dict:
         {"$match": {"event_id": event_id, "status": {"$in": ACTIVE_REG}}},
         {"$group": {"_id": f"${field}", "n": {"$sum": 1}}}]).to_list(1000)
     return {r["_id"]: r["n"] for r in rows}
+
+
+def has_cap(v) -> bool:
+    return v not in (None, "")
+
+
+async def recalc_amount(booking_id: str):
+    regs = await db.registrations.find({"booking_id": booking_id, "status": {"$in": ACTIVE_REG}}, {"_id": 0, "price": 1}).to_list(200)
+    await db.bookings.update_one({"id": booking_id, "status": {"$in": ["awaiting_verification", "payment_pending"]}},
+                                 {"$set": {"amount": sum(r.get("price", 0) for r in regs)}})
 
 
 def phase_open(p: dict) -> bool:

@@ -9,6 +9,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from core import client, db, new_id, now_iso
 from routes_admin import router as admin_router
+from routes_community import router as community_router
 from routes_public import router as public_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -18,11 +19,13 @@ INDEXES: dict[str, list[IndexModel]] = {
     "users": [IndexModel([("id", ASCENDING)], name="id", unique=True),
               IndexModel([("email", ASCENDING)], name="email", unique=True),
               IndexModel([("rider_code", ASCENDING)], name="rider_code", unique=True),
-              IndexModel([("club_id", ASCENDING)], name="club_id"),
+              IndexModel([("club_id", ASCENDING), ("club_status", ASCENDING)], name="club_status"),
+              IndexModel([("last_seen_at", DESCENDING)], name="last_seen"),
               IndexModel([("created_at", DESCENDING)], name="created_desc")],
     "registrations": [IndexModel([("id", ASCENDING)], name="id", unique=True),
                       IndexModel([("code", ASCENDING)], name="code", unique=True),
                       IndexModel([("pass_token", ASCENDING)], name="pass_token", unique=True, sparse=True),
+                      IndexModel([("active_key", ASCENDING)], name="active_key", unique=True, sparse=True),
                       IndexModel([("event_id", ASCENDING), ("status", ASCENDING)], name="event_status"),
                       IndexModel([("event_id", ASCENDING), ("rider_id", ASCENDING)], name="event_rider"),
                       IndexModel([("booking_id", ASCENDING)], name="booking"),
@@ -32,7 +35,8 @@ INDEXES: dict[str, list[IndexModel]] = {
                  IndexModel([("event_id", ASCENDING), ("status", ASCENDING)], name="event_status"),
                  IndexModel([("created_by", ASCENDING)], name="created_by"),
                  IndexModel([("rider_ids", ASCENDING)], name="rider_ids"),
-                 IndexModel([("payment.utr", ASCENDING)], name="utr"),
+                 IndexModel([("payment.utr", ASCENDING)], name="utr_unique", unique=True,
+                            partialFilterExpression={"payment.utr": {"$type": "string"}}),
                  IndexModel([("status", ASCENDING), ("payment_deadline", ASCENDING)], name="deadline")],
     "events": [IndexModel([("id", ASCENDING)], name="id", unique=True),
                IndexModel([("code", ASCENDING)], name="code", unique=True)],
@@ -47,6 +51,10 @@ INDEXES: dict[str, list[IndexModel]] = {
                    IndexModel([("entity_id", ASCENDING)], name="entity")],
     "gate_scans": [IndexModel([("event_id", ASCENDING), ("scanned_at", DESCENDING)], name="event_time")],
     "help_articles": [IndexModel([("slug", ASCENDING)], name="slug", unique=True)],
+    "counters": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "tickets": [IndexModel([("user_id", ASCENDING), ("updated_at", DESCENDING)], name="user_time")],
+    "transfers": [IndexModel([("registration_id", ASCENDING), ("status", ASCENDING)], name="reg_status")],
+    "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
     "editions": [IndexModel([("year", DESCENDING)], name="year")],
 }
 
@@ -128,10 +136,18 @@ async def seed() -> None:
         await db.help_articles.insert_many([{"id": new_id(), "slug": s, "title": t, "category": c, "is_faq": f,
                                              "summary": sm, "body": b, "sort": i, "published": True}
                                             for i, (s, t, c, f, sm, b) in enumerate(HELP)])
+    if not await db.support_contacts.count_documents({}):
+        await db.support_contacts.insert_many(
+            [{"id": new_id(), "kind": "webmaster", "title": "Web Master Support", "name": "[Web master name]", "phone": "", "whatsapp": "", "email": "", "hours": "", "sort": 0, "active": True}] +
+            [{"id": new_id(), "kind": "zone", "title": f"{s['name']} zone support", "state_id": s["id"], "name": "[Zone SPOC name]", "phone": "", "whatsapp": "", "email": "", "sort": i + 1, "active": True}
+             for i, s in enumerate(await db.states.find({"code": {"$ne": "OT"}}, {"_id": 0}).to_list(20))])
+    await db.registrations.update_many({"active_key": {"$exists": False}, "status": {"$in": ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED", "CHECKED_IN"]}},
+                                       [{"$set": {"active_key": {"$concat": ["$event_id", ":", "$rider_id"]}}}])
 
 
 app = FastAPI()
 app.include_router(public_router)
+app.include_router(community_router)
 app.include_router(admin_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])

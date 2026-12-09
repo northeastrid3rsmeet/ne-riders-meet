@@ -14,8 +14,9 @@ from starlette.concurrency import run_in_threadpool
 
 from core import (NO_ID, SUPER_ADMIN_EMAILS, audit, current_user, db, has_role, hash_pw, is_staff, make_token,
                   new_id, next_seq, now, now_iso, public_user, user_from_auth, verify_pw)
-from logic import (ACTIVE_REG, ATTENDED, eligible_phase, event_or_404, expire_overdue, profile_missing, push_history,
-                   rand_code, refresh_booking, usage)
+from logic import (ACTIVE_REG, ATTENDED, eligible_phase, event_or_404, expire_overdue, has_cap, profile_missing, push_history,
+                   rand_code, recalc_amount, refresh_booking, usage)
+from pymongo.errors import DuplicateKeyError
 from storage import APP_NAME, MIME_TYPES, get_object, put_object
 
 router = APIRouter(prefix="/api")
@@ -96,7 +97,7 @@ async def register(body: RegisterIn):
             "emergency_contacts": [], "motorcycles": [], "attended_years": [], "created_at": now_iso()}
     await db.users.insert_one(user.copy())
     await audit(user, "user.registered", "user", user["id"])
-    return {"token": make_token(user["id"]), "user": public_user(user)}
+    return {"token": make_token(user), "user": public_user(user)}
 
 
 @router.post("/auth/login")
@@ -112,7 +113,7 @@ async def login(body: LoginIn):
     if user["email"] in SUPER_ADMIN_EMAILS and "super_admin" not in user.get("roles", []):
         await db.users.update_one({"id": user["id"]}, {"$addToSet": {"roles": "super_admin"}})
         user["roles"] = user.get("roles", []) + ["super_admin"]
-    return {"token": make_token(user["id"]), "user": public_user(user)}
+    return {"token": make_token(user), "user": public_user(user)}
 
 
 @router.get("/auth/me")
@@ -129,7 +130,19 @@ class PwIn(BaseModel):
 async def change_password(body: PwIn, user=Depends(current_user)):
     if not verify_pw(body.current_password, user["password_hash"]):
         raise HTTPException(400, "Current password is incorrect")
-    await db.users.update_one({"id": user["id"]}, {"$set": {"password_hash": hash_pw(body.new_password)}})
+    await db.users.update_one({"id": user["id"]}, {"$set": {"password_hash": hash_pw(body.new_password)}, "$inc": {"token_version": 1}})
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    return {"ok": True, "token": make_token(u)}
+
+
+@router.post("/auth/logout")
+async def logout(user=Depends(current_user)):
+    await db.users.update_one({"id": user["id"]}, {"$inc": {"token_version": 1}})
+    return {"ok": True}
+
+
+@router.get("/health")
+async def health():
     return {"ok": True}
 
 
@@ -176,6 +189,8 @@ async def apply_profile(target: dict, body: ProfileIn, actor: dict):
         raise HTTPException(400, "Invalid photo")
     if "state_id" in data and data["state_id"] and not await db.states.find_one({"id": data["state_id"]}):
         raise HTTPException(400, "Unknown state")
+    if "club_id" in data and data["club_id"] != (target.get("club_id") or "") and not actor.get("roles"):
+        data.pop("club_id")
     if "club_id" in data and data["club_id"] != (target.get("club_id") or ""):
         if data["club_id"] and not await db.clubs.find_one({"id": data["club_id"]}):
             raise HTTPException(400, "Unknown club")
@@ -283,12 +298,12 @@ async def event_public(ev: dict) -> dict:
     pk = await db.packages.find({"event_id": ev["id"], "active": True}, {"_id": 0}).sort("sort", 1).to_list(50)
     used = await usage(ev["id"], "package_id")
     for p in pk:
-        p["left"] = max(0, int(p.get("capacity") or 0) - used.get(p["id"], 0)) if p.get("capacity") else None
+        p["left"] = max(0, int(p["capacity"]) - used.get(p["id"], 0)) if has_cap(p.get("capacity")) else None
     phases = await db.phases.find({"event_id": ev["id"]}, {"_id": 0}).sort("priority", 1).to_list(20)
     total_used = sum(used.values())
     hidden = ["account_number"] if not ev.get("show_bank_public") else []
     return {**{k: v for k, v in ev.items() if k not in hidden}, "packages": pk, "phases": phases,
-            "seats_left": max(0, int(ev.get("capacity") or 0) - total_used) if ev.get("capacity") else None}
+            "seats_left": max(0, int(ev["capacity"]) - total_used) if has_cap(ev.get("capacity")) else None}
 
 
 @router.get("/events")
@@ -380,7 +395,7 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     club_used = await usage(event_id, "club_id")
     quotas = {q["club_id"]: q["quota"] for q in await db.quotas.find({"event_id": event_id}, {"_id": 0}).to_list(500)}
     total_used = sum(pk_used.values())
-    if ev.get("capacity") and total_used + len(codes) > int(ev["capacity"]):
+    if has_cap(ev.get("capacity")) and total_used + len(codes) > int(ev["capacity"]):
         raise HTTPException(400, "Not enough seats left for this event")
     prepared = []
     for item, code in zip(body.items, codes):
@@ -390,6 +405,8 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
         missing = profile_missing(rider)
         if missing:
             raise HTTPException(400, f"{rider['name']} ({code}) must complete their profile first: {', '.join(missing)}")
+        if rider.get("club_status") != "verified":
+            raise HTTPException(400, f"{rider['name']} ({code}) must be an approved member of a club first (send a join request from Clubs)")
         if await db.registrations.find_one({"event_id": event_id, "rider_id": rider["id"], "status": {"$in": ACTIVE_REG}}):
             raise HTTPException(400, f"{rider['name']} ({code}) is already registered for this event")
         if await db.bookings.find_one({"event_id": event_id, "status": "payment_review", "rider_ids": rider["id"]}):
@@ -397,7 +414,7 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
         pkg = packages.get(item.package_id)
         if not pkg:
             raise HTTPException(400, "Selected accommodation is not available")
-        if pkg.get("capacity") and pk_used.get(pkg["id"], 0) + 1 > int(pkg["capacity"]):
+        if has_cap(pkg.get("capacity")) and pk_used.get(pkg["id"], 0) + 1 > int(pkg["capacity"]):
             raise HTTPException(400, f"{pkg['name']} is full")
         pk_used[pkg["id"]] = pk_used.get(pkg["id"], 0) + 1
         rclub = await db.clubs.find_one({"id": rider.get("club_id")}, {"_id": 0}) if rider.get("club_id") else None
@@ -415,28 +432,39 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     booking_id = new_id()
     prefix = ev.get("reg_prefix") or "NERM"
     need_verify = ev.get("require_verification", True)
-    reg_ids = []
-    for rider, pkg, rclub, phase in prepared:
-        auto_ok = (not need_verify) or (club is not None) or has_role(user, "registration_admin")
-        rid = new_id()
-        reg_ids.append(rid)
-        await db.registrations.insert_one({
-            "id": rid, "code": f"{prefix}-{await next_seq('reg_' + event_id):06d}", "event_id": event_id,
-            "booking_id": booking_id, "rider_id": rider["id"], "rider_code": rider["rider_code"],
-            "rider_name": rider["name"], "package_id": pkg["id"], "package_name": pkg["name"],
-            "price": float(pkg.get("price") or 0), "phase_id": phase.get("id"), "phase_name": phase.get("name"),
-            "club_id": rclub["id"] if rclub else None, "club_name": rclub["name"] if rclub else None,
-            "club_type": rclub.get("club_type") if rclub else None, "state_id": rider.get("state_id"),
-            "status": "VERIFIED" if auto_ok else "PENDING_VERIFICATION",
-            "verification": {"by": user["name"], "at": now_iso(), "decision": "vouched", "remarks": "Club booking"} if club else None,
-            "created_at": now_iso(), "updated_at": now_iso()})
+    reg_ids = [new_id() for _ in prepared]
     booking = {"id": booking_id, "ref": f"{prefix}-B{rand_code()}", "event_id": event_id, "created_by": user["id"],
                "created_by_name": user["name"], "booking_type": body.booking_type,
                "club_id": club["id"] if club else None, "registration_ids": reg_ids,
                "rider_ids": [p[0]["id"] for p in prepared], "amount": sum(float(p[1].get("price") or 0) for p in prepared),
-               "status": "awaiting_verification", "history": [], "created_at": now_iso(),
+               "status": "creating", "history": [], "created_at": now_iso(),
                "declarations": {"rules": True, "privacy": True, "notice_version": ev.get("privacy_version", "v1")}}
     await db.bookings.insert_one(booking.copy())
+    try:
+        for rid, (rider, pkg, rclub, phase) in zip(reg_ids, prepared):
+            auto_ok = (not need_verify) or (club is not None)
+            await db.registrations.insert_one({
+                "id": rid, "code": f"{prefix}-{await next_seq('regcode_' + prefix):06d}", "event_id": event_id,
+                "active_key": f"{event_id}:{rider['id']}",
+                "booking_id": booking_id, "rider_id": rider["id"], "rider_code": rider["rider_code"],
+                "rider_name": rider["name"], "package_id": pkg["id"], "package_name": pkg["name"],
+                "price": float(pkg.get("price") or 0), "phase_id": phase.get("id"), "phase_name": phase.get("name"),
+                "club_id": rclub["id"] if rclub else None, "club_name": rclub["name"] if rclub else None,
+                "club_type": rclub.get("club_type") if rclub else None, "state_id": rider.get("state_id"),
+                "status": "VERIFIED" if auto_ok else "PENDING_VERIFICATION",
+                "verification": {"by": user["name"], "at": now_iso(), "decision": "vouched", "remarks": "Club booking"} if club else None,
+                "created_at": now_iso(), "updated_at": now_iso()})
+        used_now = await usage(event_id, "package_id")
+        over = [p for p in packages.values() if has_cap(p.get("capacity")) and used_now.get(p["id"], 0) > int(p["capacity"])]
+        if over or (has_cap(ev.get("capacity")) and sum(used_now.values()) > int(ev["capacity"])):
+            raise HTTPException(400, "Those slots were just taken by someone else. Please choose again.")
+    except Exception as exc:
+        await db.registrations.delete_many({"booking_id": booking_id})
+        await db.bookings.delete_one({"id": booking_id})
+        if isinstance(exc, DuplicateKeyError):
+            raise HTTPException(400, "One of these riders is already registered for this event")
+        raise
+    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "awaiting_verification"}})
     await push_history(booking_id, "submitted", f"Booking submitted for {len(prepared)} rider(s)", user)
     await audit(user, "booking.created", "booking", booking_id, after={"ref": booking["ref"], "riders": codes})
     await refresh_booking(booking_id, user)
@@ -501,8 +529,13 @@ async def submit_payment(booking_id: str, body: PaymentIn, user=Depends(current_
         raise HTTPException(400, "Please upload the payment screenshot")
     pay = {"method": body.method, "utr": body.utr.strip().upper(), "proof_path": body.proof_path,
            "paid_on": body.paid_on, "payer_name": body.payer_name, "amount": b["amount"], "submitted_at": now_iso()}
-    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "payment_review", "payment": pay},
-                                                      "$push": {"payment_attempts": pay}})
+    try:
+        res = await db.bookings.update_one({"id": booking_id, "status": "payment_pending"}, {"$set": {"status": "payment_review", "payment": pay},
+                                                                                         "$push": {"payment_attempts": pay}})
+    except DuplicateKeyError:
+        raise HTTPException(400, "This UTR has already been used for another booking")
+    if not res.modified_count:
+        raise HTTPException(400, "This booking is not waiting for payment")
     await push_history(booking_id, "payment_review", f"Payment proof submitted (UTR {pay['utr']})", user)
     await audit(user, "payment.submitted", "booking", booking_id, after={"utr": pay["utr"]})
     return await booking_detail(booking_id, user)
@@ -517,7 +550,7 @@ async def cancel_booking(booking_id: str, user=Depends(current_user)):
         raise HTTPException(400, "This booking can no longer be cancelled by you. Contact the NERM team.")
     await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "cancelled"}})
     await db.registrations.update_many({"booking_id": booking_id, "status": {"$in": ACTIVE_REG}},
-                                       {"$set": {"status": "CANCELLED", "updated_at": now_iso()}})
+                                       {"$set": {"status": "CANCELLED", "updated_at": now_iso()}, "$unset": {"active_key": ""}})
     await push_history(booking_id, "cancelled", "Cancelled by rider", user)
     await audit(user, "booking.cancelled", "booking", booking_id)
     return await booking_detail(booking_id, user)
@@ -530,6 +563,21 @@ async def resubmit(reg_id: str, user=Depends(current_user)):
         raise HTTPException(400, "Nothing to resubmit")
     await db.registrations.update_one({"id": reg_id}, {"$set": {"status": "PENDING_VERIFICATION", "updated_at": now_iso()}})
     await push_history(r["booking_id"], "resubmitted", f"{r['rider_name']} updated details and resubmitted", user)
+    return {"ok": True}
+
+
+@router.post("/registrations/{reg_id}/withdraw")
+async def withdraw(reg_id: str, user=Depends(current_user)):
+    r = await db.registrations.find_one({"id": reg_id}, {"_id": 0})
+    b = await db.bookings.find_one({"id": r["booking_id"]}, {"_id": 0}) if r else None
+    if not r or r["rider_id"] != user["id"] or b["status"] not in ("awaiting_verification", "payment_pending"):
+        raise HTTPException(400, "This registration can no longer be withdrawn by you")
+    await db.registrations.update_one({"id": reg_id}, {"$set": {"status": "CANCELLED", "updated_at": now_iso()}, "$unset": {"active_key": ""}})
+    await recalc_amount(b["id"])
+    if not await db.registrations.count_documents({"booking_id": b["id"], "status": {"$in": ACTIVE_REG}}):
+        await db.bookings.update_one({"id": b["id"]}, {"$set": {"status": "cancelled"}})
+    await push_history(b["id"], "withdrawn", f"{r['rider_name']} withdrew from this booking", user)
+    await refresh_booking(b["id"], user)
     return {"ok": True}
 
 

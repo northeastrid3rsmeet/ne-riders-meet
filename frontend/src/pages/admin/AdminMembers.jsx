@@ -69,7 +69,7 @@ function UserSheet({ id, onChanged }) {
         <div><p className="font-semibold">{u.name}</p><p className="text-sm text-muted-foreground">{u.rider_code} · {u.email}</p></div></div>
       <Tabs defaultValue="profile">
         <TabsList><TabsTrigger value="profile">Profile</TabsTrigger><TabsTrigger value="access" data-testid="user-tab-access">Roles & access</TabsTrigger><TabsTrigger value="regs">Registrations</TabsTrigger></TabsList>
-        <TabsContent value="profile"><ProfileEditor profile={u} showConsent={false} onSave={async (b) => { await api.put(`/admin/users/${id}/profile`, b); load(); onChanged(); }} /></TabsContent>
+        <TabsContent value="profile"><ProfileEditor profile={u} showConsent={false} adminMode onSave={async (b) => { await api.put(`/admin/users/${id}/profile`, b); load(); onChanged(); }} /></TabsContent>
         <TabsContent value="access"><Access u={u} reload={() => { load(); onChanged(); }} /></TabsContent>
         <TabsContent value="regs">
           {!d.registrations.length ? <Empty title="No registrations" /> : d.registrations.map((r) => (
