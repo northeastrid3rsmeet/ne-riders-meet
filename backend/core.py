@@ -58,7 +58,7 @@ async def user_from_auth(authorization: str | None) -> dict:
     except jwt.PyJWTError:
         raise HTTPException(401, "Session expired, please log in again")
     user = await db.users.find_one({"id": payload["sub"]}, NO_ID)
-    if not user or user.get("status") == "disabled":
+    if not user or user.get("status") in ("disabled", "deleted"):
         raise HTTPException(401, "Account not available")
     if payload.get("v", 0) != user.get("token_version", 0):
         raise HTTPException(401, "Session ended, please log in again")

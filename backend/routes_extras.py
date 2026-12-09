@@ -8,12 +8,12 @@ from html import escape
 
 import httpx
 from bson import Binary
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from PIL import Image
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from core import audit, current_user, db, has_role, hash_pw, new_id, now, now_iso, require, verify_pw
+from core import audit, current_user, db, has_role, hash_pw, new_id, now, now_iso, require, user_from_auth, verify_pw
 from emailer import EMAIL_FROM_NAME, send_email
 from routes_public import check_captcha
 from storage import APP_NAME, get_object, put_object
@@ -45,7 +45,11 @@ async def reverse_state(lat: float, lon: float) -> str | None:
 
 
 @router.post("/zone/detect")
-async def detect_zone(body: GeoIn):
+async def detect_zone(body: GeoIn, authorization: str | None = Header(None)):
+    try:
+        viewer = await user_from_auth(authorization)
+    except HTTPException:
+        viewer = None
     if body.state_id:
         st = await db.states.find_one({"id": body.state_id, "code": {"$ne": "OT"}}, P)
         if not st:
@@ -61,11 +65,15 @@ async def detect_zone(body: GeoIn):
     out = {"lat": round(body.lat, 2) if body.lat is not None else None, "lon": round(body.lon, 2) if body.lon is not None else None,
            "manual": bool(body.state_id), "place_state": name, "in_north_east": bool(st)}
     if st:
+        out |= {"state_id": st["id"], "zone": st["name"]}
+    if st and viewer:
         club_ids = [c["id"] for c in await db.clubs.find({"state_id": st["id"], "status": "active"}, {"_id": 0, "id": 1}).to_list(500)]
         since = (now() - timedelta(minutes=3)).isoformat()
-        out |= {"state_id": st["id"], "zone": st["name"], "clubs": len(club_ids),
-                "members": await db.users.count_documents({"club_id": {"$in": club_ids}, "club_status": "verified"}),
-                "online": await db.users.count_documents({"club_id": {"$in": club_ids}, "last_seen_at": {"$gte": since}})}
+        member = {"club_id": {"$in": club_ids}, "club_status": "verified"}
+        out |= {"clubs": len(club_ids), "members": await db.users.count_documents(member),
+                "online": await db.users.count_documents(member | {"last_seen_at": {"$gte": since}})}
+    elif st:
+        out["clubs"] = await db.clubs.count_documents({"state_id": st["id"], "status": "active"})
     return out
 
 
@@ -121,13 +129,30 @@ async def create_ride(body: RideIn, user=Depends(current_user)):
     return ride_view(r, user)
 
 
+@router.put("/rides/{rid}")
+async def update_ride(rid: str, body: RideIn, user=Depends(current_user)):
+    r = await db.rides.find_one({"id": rid}, P)
+    if not r or not can_manage_club(user, r["club_id"]):
+        raise HTTPException(404, "Ride not found")
+    if r["status"] != "scheduled":
+        raise HTTPException(400, "Only scheduled rides can be edited")
+    if body.max_riders and body.max_riders < len(r.get("participants", [])):
+        raise HTTPException(400, f"{len(r['participants'])} riders have already joined; the limit can't be lower than that")
+    upd = body.model_dump(exclude={"club_id"}) | {"updated_at": now_iso()}
+    await db.rides.update_one({"id": rid}, {"$set": upd})
+    if r.get("participants"):
+        await db.notifications.insert_many([{"id": new_id(), "user_id": p["id"], "read": False, "created_at": now_iso(),
+                                             "text": f"Club ride updated: {body.title} on {body.ride_date} – check the new details"} for p in r["participants"]])
+    return ride_view({**r, **upd}, user)
+
+
 @router.post("/rides/{rid}/cancel")
 async def cancel_ride(rid: str, user=Depends(current_user)):
     r = await db.rides.find_one({"id": rid}, P)
     if not r or not can_manage_club(user, r["club_id"]):
         raise HTTPException(404, "Ride not found")
-    await db.rides.update_one({"id": rid}, {"$set": {"status": "cancelled"}})
-    if r.get("participants"):
+    res = await db.rides.update_one({"id": rid, "status": "scheduled"}, {"$set": {"status": "cancelled"}})
+    if res.modified_count and r.get("participants"):
         await db.notifications.insert_many([{"id": new_id(), "user_id": p["id"], "read": False, "created_at": now_iso(),
                                              "text": f"Club ride cancelled: {r['title']} ({r['ride_date']})"} for p in r["participants"]])
     return {"ok": True}
@@ -249,6 +274,19 @@ async def list_sos(status: str | None = None, user=Depends(current_user)):
     return await db.sos.find(m, P).sort("created_at", -1).limit(200).to_list(200)
 
 
+@router.post("/sos/{sid}/location")
+async def sos_location(sid: str, body: GeoIn, user=Depends(current_user)):
+    if body.lat is None or body.lon is None:
+        raise HTTPException(400, "Location is required")
+    s = await db.sos.find_one({"id": sid, "user_id": user["id"], "status": {"$in": ["open", "acknowledged"]}}, P)
+    if not s:
+        raise HTTPException(404, "This SOS is no longer active")
+    upd = {"lat": body.lat, "lon": body.lon, "updates": s.get("updates", 0) + 1, "updated_at": now_iso()}
+    await db.sos.update_one({"id": sid}, {"$set": upd})
+    out = await alert_staff({**s, **upd}, user, f"SOS update: {user['name']} ({user['rider_code']}) shared a new location. Open SOS Monitor.")
+    return {**s, **upd, **out}
+
+
 @router.get("/sos/mine")
 async def my_sos(user=Depends(current_user)):
     return await db.sos.find({"user_id": user["id"]}, P).sort("created_at", -1).limit(10).to_list(10)
@@ -363,20 +401,19 @@ async def forgot_password(body: ForgotIn):
 @router.post("/auth/reset-password")
 async def reset_password(body: ResetIn):
     email = body.email.strip().lower()
-    doc = await db.password_resets.find_one({"email": email}, P)
-    if not doc or doc["expires_at"] < now_iso():
-        raise HTTPException(400, "This code has expired. Request a new one.")
-    if doc["attempts"] >= 5:
-        await db.password_resets.delete_one({"email": email})
-        raise HTTPException(400, "Too many wrong codes. Request a new one.")
+    doc = await db.password_resets.find_one_and_update({"email": email, "attempts": {"$lt": 5}, "expires_at": {"$gte": now_iso()}},
+                                                       {"$inc": {"attempts": 1}}, projection=P)
+    if not doc:
+        await db.password_resets.delete_one({"email": email, "attempts": {"$gte": 5}})
+        raise HTTPException(400, "This code has expired or had too many wrong tries. Request a new one.")
     if not verify_pw(body.code, doc["code_hash"]):
-        await db.password_resets.update_one({"email": email}, {"$inc": {"attempts": 1}})
         raise HTTPException(400, "That code is not correct")
+    if not (await db.password_resets.delete_one({"email": email, "code_hash": doc["code_hash"]})).deleted_count:
+        raise HTTPException(400, "This code was already used. Request a new one.")
     u = await db.users.find_one({"email": email}, {"_id": 0, "id": 1, "name": 1, "roles": 1})
     if not u:
         raise HTTPException(400, "This code has expired. Request a new one.")
     await db.users.update_one({"id": u["id"]}, {"$set": {"password_hash": hash_pw(body.new_password)}, "$inc": {"token_version": 1}})
-    await db.password_resets.delete_one({"email": email})
     await audit(u, "auth.password_reset", "user", u["id"])
     return {"ok": True}
 
@@ -416,15 +453,14 @@ async def video_chunk(upload_id: str = Form(..., max_length=64), index: int = Fo
     rec = {"id": new_id(), "owner_id": user["id"], "storage_path": res["path"], "purpose": "home_video", "public": True,
            "original_filename": filename, "content_type": VIDEO_TYPES[ext], "size": len(blob), "is_deleted": False, "created_at": now_iso()}
     await db.files.insert_one(rec.copy())
-    await db.settings.update_one({"id": "site"}, {"$set": {"home_video_path": res["path"]}})
     await audit(user, "home_video.uploaded", "file", rec["id"])
     return rec
 
 
 @router.get("/home-video")
-async def home_video(range_header: str | None = Header(None, alias="Range")):
+async def home_video(v: str | None = None, range_header: str | None = Header(None, alias="Range")):
     s = await db.settings.find_one({"id": "site"}, {"_id": 0, "home_video_path": 1}) or {}
-    rec = await db.files.find_one({"storage_path": s.get("home_video_path"), "purpose": "home_video", "is_deleted": False}, P)
+    rec = await db.files.find_one({"storage_path": v or s.get("home_video_path"), "purpose": "home_video", "is_deleted": False}, P)
     if not rec:
         raise HTTPException(404, "No video")
     if rec["storage_path"] not in _video_cache:
@@ -432,7 +468,8 @@ async def home_video(range_header: str | None = Header(None, alias="Range")):
             data, _ = await run_in_threadpool(get_object, rec["storage_path"])
         except Exception:
             raise HTTPException(404, "Video not available")
-        _video_cache.clear()
+        if len(_video_cache) >= 2:
+            _video_cache.clear()
         _video_cache[rec["storage_path"]] = data
     data = _video_cache[rec["storage_path"]]
     size, ct = len(data), rec["content_type"]
@@ -446,3 +483,64 @@ async def home_video(range_header: str | None = Header(None, alias="Range")):
         return Response(content=data[start:end + 1], status_code=206, media_type=ct,
                         headers=headers | {"Content-Range": f"bytes {start}-{end}/{size}"})
     return Response(content=data, media_type=ct, headers=headers)
+
+
+# ---------- account deletion ----------
+OPEN_REG = ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED"]
+
+
+async def anonymize(uid: str, actor: dict):
+    u = await db.users.find_one({"id": uid}, P)
+    if not u or u.get("status") == "deleted":
+        raise HTTPException(404, "Account not found")
+    if "super_admin" in (u.get("roles") or []):
+        raise HTTPException(400, "A super admin account cannot be deleted")
+    if await db.registrations.find_one({"rider_id": uid, "status": {"$in": OPEN_REG}}):
+        raise HTTPException(400, "This rider has an active NERM registration. Cancel or transfer it before deleting the account.")
+    await db.users.replace_one({"id": uid}, {
+        "id": uid, "rider_code": u["rider_code"], "name": "Deleted rider", "email": f"deleted-{uid}@deleted.invalid",
+        "password_hash": hash_pw(secrets.token_urlsafe(24)), "token_version": u.get("token_version", 0) + 1, "roles": [],
+        "club_scope": [], "state_scope": [], "club_status": "none", "status": "deleted", "created_at": u.get("created_at"), "deleted_at": now_iso()})
+    await db.registrations.update_many({"rider_id": uid}, {"$set": {"rider_name": "Deleted rider"}})
+    await db.sos.update_many({"user_id": uid}, {"$set": {"rider_name": "Deleted rider", "phone": None, "emergency_contacts": [], "blood_group": None}})
+    await db.files.update_many({"owner_id": uid, "purpose": "profile_photo"}, {"$set": {"is_deleted": True}})
+    await db.rides.update_many({}, {"$pull": {"participants": {"id": uid}}})
+    await db.password_resets.delete_many({"email": u["email"]})
+    await audit(actor, "user.deleted", "user", uid, reason="account deletion")
+
+
+class DeleteIn(BaseModel):
+    password: str
+
+
+@router.post("/me/delete-account")
+async def delete_my_account(body: DeleteIn, user=Depends(current_user)):
+    full = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1})
+    if not verify_pw(body.password, full["password_hash"]):
+        raise HTTPException(400, "Password is incorrect")
+    await anonymize(user["id"], user)
+    return {"ok": True}
+
+
+@router.post("/admin/users/{uid}/delete")
+async def admin_delete_user(uid: str, user=Depends(require("super_admin"))):
+    await anonymize(uid, user)
+    return {"ok": True}
+
+
+# ---------- link-preview share page ----------
+@router.get("/share")
+async def share_page(request: Request):
+    s = await db.settings.find_one({"id": "site"}, P) or {}
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    title = escape(s.get("seo_title") or s.get("site_name") or "North East Riders Meet")
+    desc = escape(s.get("seo_description") or s.get("tagline") or "")
+    img = escape(s.get("logo_url") or "")
+    url = f"https://{escape(host)}/"
+    html = (f'<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>'
+            f'<meta name="description" content="{desc}"><meta property="og:type" content="website">'
+            f'<meta property="og:title" content="{title}"><meta property="og:description" content="{desc}">'
+            f'<meta property="og:image" content="{img}"><meta property="og:url" content="{url}">'
+            f'<meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0;url=/">'
+            f'</head><body><a href="/">{title}</a></body></html>')
+    return Response(content=html, media_type="text/html")

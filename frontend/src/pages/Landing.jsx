@@ -81,9 +81,9 @@ export default function Landing() {
                 <Link to="/help">How it works</Link>
               </Button>
             </div>
-            {ev?.host_logo_path && (
+            {(ev?.host_logo_path || ev?.host_club) && (
               <div className="rise rise-3 mt-6 flex items-center gap-3" data-testid="hero-host">
-                <img src={publicFile(ev.host_logo_path)} alt={ev.host_club || "Host club"} className="h-16 w-16 rounded-full border-2 border-[var(--mustard)] bg-white object-contain p-1" data-testid="hero-host-logo" />
+                {ev.host_logo_path && <img src={publicFile(ev.host_logo_path)} alt={ev.host_club || "Host club"} className="h-16 w-16 rounded-full border-2 border-[var(--mustard)] bg-white object-contain p-1" data-testid="hero-host-logo" />}
                 <div><p className="text-xs uppercase tracking-[0.2em] text-[var(--mustard)]">Hosted by</p><p className="font-semibold">{ev.host_club || "Host club"}</p></div>
               </div>
             )}

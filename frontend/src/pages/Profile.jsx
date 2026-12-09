@@ -8,7 +8,7 @@ import { Avatar, Empty, Field, Spinner, StatusPill } from "@/components/common";
 import ProfileEditor from "@/components/ProfileEditor";
 import PassCard from "@/components/PassCard";
 import SupportPanel, { TransferButton } from "@/components/SupportPanel";
-import { InstallApp } from "@/components/RiderTools";
+import { DeleteAccount, InstallApp } from "@/components/RiderTools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -180,7 +180,7 @@ export default function Profile() {
           </TabsContent>
           <TabsContent value="attendance" className="mt-0"><Attendance /></TabsContent>
           <TabsContent value="support" className="mt-0"><SupportPanel user={user} /></TabsContent>
-          <TabsContent value="security" className="mt-0"><Security /></TabsContent>
+          <TabsContent value="security" className="mt-0"><Security /><DeleteAccount /></TabsContent>
         </div>
       </Tabs>
     </div>

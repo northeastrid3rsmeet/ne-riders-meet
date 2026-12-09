@@ -176,6 +176,7 @@ async def seed() -> None:
     await db.registrations.update_many({"active_key": {"$exists": False}, "status": {"$in": ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED", "CHECKED_IN"]}},
                                        [{"$set": {"active_key": {"$concat": ["$event_id", ":", "$rider_id"]}}}])
     have = {e["year"] for e in await db.editions.find({}, {"_id": 0, "year": 1}).to_list(200)}
+    have |= set((await db.settings.find_one({"id": "site"}, {"_id": 0, "removed_edition_years": 1}) or {}).get("removed_edition_years") or [])
     missing = [{"id": new_id(), "year": y, "edition": n, "venue": v, "host_club": h, "notes": t}
                for n, (y, v, h, t) in enumerate(NERM_EDITIONS, 1) if y not in have]
     if missing:

@@ -5,6 +5,7 @@ import { AlertTriangle, Bike, Download, Loader2, LocateFixed, MapPin, Radar, Sha
 import { api, errMsg, hasRole } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -19,8 +20,14 @@ export function ZoneCard({ onZone, dark = false }) {
   const [busy, setBusy] = useState(false);
   const [states, setStates] = useState([]);
   const [denied, setDenied] = useState(false);
-  useEffect(() => { if (z?.state_id && onZone) onZone(z.state_id); }, [z, onZone]);
+  useEffect(() => { if (onZone && z) onZone(z.state_id || ""); }, [z, onZone]);
   useEffect(() => { api.get("/states").then((r) => setStates(r.data.filter((s) => s.code !== "OT"))).catch(() => {}); }, []);
+  useEffect(() => {
+    const saved = JSON.parse(sessionStorage.getItem("nerm_zone") || "null");
+    if (!saved) return;
+    api.post("/zone/detect", saved.manual ? { state_id: saved.state_id } : { lat: saved.lat, lon: saved.lon })
+      .then((r) => { sessionStorage.setItem("nerm_zone", JSON.stringify(r.data)); setZ(r.data); }).catch(() => {});
+  }, []);
   const run = async (payload) => {
     const r = await api.post("/zone/detect", payload);
     sessionStorage.setItem("nerm_zone", JSON.stringify(r.data)); setZ(r.data);
@@ -45,13 +52,13 @@ export function ZoneCard({ onZone, dark = false }) {
       {z?.manual && <p className="text-xs opacity-70" data-testid="zone-coords">Chosen manually</p>}
       {z?.in_north_east ? (
         <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm" data-testid="zone-stats">
-          {[["Clubs", z.clubs], ["Members", z.members], ["Online", z.online]].map(([l, v]) => (
+          {[["Clubs", z.clubs], ["Members", z.members], ["Online", z.online]].filter(([, v]) => v !== undefined).map(([l, v]) => (
             <div key={l} className={`rounded-md py-2 ${dark ? "bg-white/10" : "bg-secondary"}`}><p className="tnum text-xl font-bold">{v}</p><p className="text-xs opacity-75">{l}</p></div>))}
         </div>
       ) : <p className="mt-3 text-sm opacity-75">Zone member and club stats appear here once your location is detected.</p>}
-      {(denied || z?.manual || !z) && states.length > 0 && (
+      {states.length > 0 && (
         <select onChange={(e) => e.target.value && pick(e.target.value)} value={z?.manual ? z.state_id : ""} className="mt-3 w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" data-testid="zone-manual-select">
-          <option value="">Or choose your state…</option>
+          <option value="">{z ? "Wrong zone? Choose your state…" : denied ? "Choose your state…" : "Or choose your state…"}</option>
           {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}
@@ -75,7 +82,7 @@ export function SosDialog({ open, setOpen }) {
       window.dispatchEvent(new Event("nerm-sos"));
       setOpen(false); setMsg("");
       const pos = await posP;
-      if (pos) { await api.post("/sos", pos).catch(() => {}); window.dispatchEvent(new Event("nerm-sos")); }
+      if (pos) { await api.post(`/sos/${r.id}/location`, pos).catch(() => {}); window.dispatchEvent(new Event("nerm-sos")); }
       else toast.warning("Your location wasn't shared – tap 'Share location' on the SOS banner");
     } catch (e) { toast.error(`${errMsg(e)}. Please call 112 or your club directly.`); } finally { setBusy(false); }
   };
@@ -96,20 +103,42 @@ export function SosDialog({ open, setOpen }) {
 export function MySos() {
   const { user } = useAuth();
   const [s, setS] = useState(null);
+  const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api.get("/sos/mine").then((r) => setS(r.data.find((x) => x.status !== "resolved") || null)).catch(() => {}), []);
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem("nerm_sos_dismissed") || "");
+  const uid = user?.id;
+  const load = useCallback(() => api.get("/sos/mine").then((r) => {
+    const hour = new Date(Date.now() - 3600000).toISOString();
+    setS(r.data.find((x) => x.status !== "resolved") || r.data.find((x) => x.status === "resolved" && (x.resolved_at || "") > hour) || null);
+    setOffline(false);
+  }).catch(() => setOffline(true)), []);
   useEffect(() => {
-    if (!user) return undefined;
+    setS(null); setOffline(false);
+    if (!uid) return undefined;
     load();
     const t = setInterval(load, 20000);
     window.addEventListener("nerm-sos", load);
     return () => { clearInterval(t); window.removeEventListener("nerm-sos", load); };
-  }, [user, load]);
-  if (!user || !s) return null;
+  }, [uid, load]);
+  if (!user || !s || dismissed === s.id) return null;
+  const sent = new Date(s.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (s.status === "resolved") {
+    const close = () => { sessionStorage.setItem("nerm_sos_dismissed", s.id); setDismissed(s.id); };
+    return (
+      <div className="bg-[#1e4620] px-4 py-2.5 text-sm text-white" data-testid="my-sos-banner">
+        <div className="mx-auto flex max-w-7xl items-center gap-3"><p data-testid="my-sos-status">Your SOS from {sent} was resolved{s.resolved_by ? ` by ${s.resolved_by}` : ""}.</p>
+          <Button size="sm" variant="secondary" className="ml-auto" onClick={close} data-testid="my-sos-dismiss">OK</Button></div>
+      </div>
+    );
+  }
   const share = async () => {
     setBusy(true);
-    try { const p = await getPosition(); await api.post("/sos", p); toast.success("Location shared with the team"); load(); }
-    catch (e) { toast.error(e.response ? errMsg(e) : e.message); } finally { setBusy(false); }
+    try {
+      const r = (await api.post(`/sos/${s.id}/location`, await getPosition())).data;
+      if (r.notified || r.email_status === "sent") toast.success(`Location shared: ${r.notified} team member${r.notified === 1 ? "" : "s"} alerted${r.email_status === "failed" ? ", email failed" : ""}`);
+      else toast.error("Location saved but no team member could be alerted. Please call 112 or your club directly.");
+      load();
+    } catch (e) { toast.error(e.response ? errMsg(e) : e.message); } finally { setBusy(false); }
   };
   const safe = async () => { try { await api.post(`/sos/${s.id}/status`, { status: "resolved" }); toast.success("Glad you're safe"); setS(null); } catch (e) { toast.error(errMsg(e)); } };
   const ack = s.status === "acknowledged";
@@ -118,7 +147,8 @@ export function MySos() {
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2">
         <p className="flex items-center gap-2 font-semibold" data-testid="my-sos-status"><AlertTriangle className="h-4 w-4" />
           {ack ? `Help is coming – ${s.acknowledged_by} acknowledged your SOS` : "SOS active – waiting for the team to acknowledge"}</p>
-        <span className="text-xs opacity-85">{s.lat != null ? "Location shared" : "No location shared yet"}{s.email_status === "failed" ? " · email failed, in-app alert sent" : ""}</span>
+        <span className="text-xs opacity-85">Sent {sent} · {s.lat != null ? "Location shared" : "No location shared yet"}{s.email_status === "failed" ? " · email failed, in-app alert sent" : ""}</span>
+        {offline && <span className="rounded bg-black/30 px-2 py-0.5 text-xs font-semibold" data-testid="my-sos-offline">Connection lost – status may be out of date</span>}
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="secondary" onClick={share} disabled={busy} data-testid="my-sos-share-location"><MapPin className="mr-1 h-4 w-4" />{s.lat != null ? "Update location" : "Share location"}</Button>
           <Button size="sm" variant="outline" className="border-white/60 bg-transparent text-white hover:bg-white/15 hover:text-white" onClick={safe} data-testid="my-sos-safe">I'm safe</Button>
@@ -192,6 +222,31 @@ export function InstallApp() {
         {isIos() && !done && <p className="mt-1 flex items-center gap-1 text-xs opacity-75"><Share className="h-3.5 w-3.5" />On iPhone: Share → Add to Home Screen</p>}
       </div>
       {!done && <Button onClick={install} className="bg-[var(--mustard)] text-[var(--chocolate)] hover:bg-[#f0b93a]" data-testid="install-app-btn"><Download className="mr-2 h-4 w-4" />Install app</Button>}
+    </div>
+  );
+}
+
+export function DeleteAccount() {
+  const { signOut } = useAuth();
+  const [pw, setPw] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const del = async () => {
+    setBusy(true);
+    try { await api.post("/me/delete-account", { password: pw }); toast.success("Your account and personal data were deleted"); signOut(); }
+    catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-8 rounded-lg border border-[#f6cccc] p-4" data-testid="delete-account-card">
+      <p className="font-semibold text-[#991b1b]">Delete my account</p>
+      <p className="mt-1 text-sm text-muted-foreground">Removes your name, contact details, emergency contacts, photo, bikes and address. Past attendance stays as “Deleted rider” for event records. This cannot be undone.</p>
+      {!open ? <Button variant="outline" className="mt-3 border-[#f6cccc] text-[#991b1b]" onClick={() => setOpen(true)} data-testid="delete-account-open">Delete my account</Button> : (
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Your password" className="max-w-xs" data-testid="delete-account-password" />
+          <Button className="bg-[#b91c1c] hover:bg-[#991b1b]" disabled={!pw || busy} onClick={del} data-testid="delete-account-confirm">Permanently delete</Button>
+          <Button variant="ghost" onClick={() => setOpen(false)}>Keep my account</Button>
+        </div>
+      )}
     </div>
   );
 }

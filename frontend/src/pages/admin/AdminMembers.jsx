@@ -33,6 +33,10 @@ function Access({ u, reload }) {
   if (!user.roles.includes("super_admin")) return <p className="text-sm text-muted-foreground">Only a Super Admin can change roles and passwords.</p>;
   const save = async () => { try { await api.put(`/admin/users/${u.id}/access`, f); toast.success("Access updated"); reload(); } catch (e) { toast.error(errMsg(e)); } };
   const reset = async () => { try { await api.post(`/admin/users/${u.id}/reset-password`, { new_password: pw }); toast.success("Password reset – share it with the rider securely"); setPw(""); } catch (e) { toast.error(errMsg(e)); } };
+  const del = async () => {
+    if (!window.confirm(`Permanently delete ${u.name}'s personal data? This cannot be undone.`)) return;
+    try { await api.post(`/admin/users/${u.id}/delete`); toast.success("Account deleted and personal data removed"); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
   return (
     <div className="space-y-5 text-sm">
       <Field label="Roles">
@@ -52,6 +56,9 @@ function Access({ u, reload }) {
       <div className="flex flex-wrap items-end gap-2 border-t pt-4">
         <Field label="Set a new password"><Input type="text" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Min 8 characters" data-testid="reset-password-input" /></Field>
         <Button variant="outline" disabled={pw.length < 8} onClick={reset} data-testid="reset-password-button">Reset password</Button>
+      </div>
+      <div className="border-t pt-4">
+        <Button variant="outline" className="border-[#f6cccc] text-[#991b1b]" onClick={del} disabled={u.status === "deleted"} data-testid="admin-delete-user">{u.status === "deleted" ? "Account deleted" : "Delete account & personal data"}</Button>
       </div>
     </div>
   );

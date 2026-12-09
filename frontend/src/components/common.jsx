@@ -81,27 +81,36 @@ export const Field = ({ label, children, hint, id }) => (
 export function Captcha({ onChange, reloadKey }) {
   const [cap, setCap] = useState(null);
   const [answer, setAnswer] = useState("");
+  const [mode, setMode] = useState("image");
   const load = useCallback(async () => {
     setAnswer("");
-    const r = await api.get("/auth/captcha");
+    const r = await api.get("/auth/captcha", { params: { mode } });
     setCap(r.data);
-  }, []);
+  }, [mode]);
   useEffect(() => { load(); }, [load, reloadKey]);
   useEffect(() => { onChange({ captcha_id: cap?.captcha_id, captcha_answer: answer }); }, [cap, answer, onChange]);
+  if (mode === "text") return (
+    <div className="space-y-1.5">
+      <Label htmlFor="cap-text" className="text-sm font-medium" data-testid="captcha-question">{cap?.question || "Loading question…"}</Label>
+      <Input id="cap-text" inputMode="numeric" value={answer} onChange={(e) => setAnswer(e.target.value.replace(/\D/g, ""))} maxLength={2} autoComplete="off" data-testid="captcha-input" required />
+      <button type="button" onClick={() => setMode("image")} className="text-xs text-primary underline" data-testid="captcha-mode-image">Use the picture check instead</button>
+    </div>
+  );
   return (
     <div className="space-y-1.5">
       <Label className="text-xs font-medium text-muted-foreground">Type the characters you see</Label>
       <div className="flex items-center gap-2">
         <div className="h-[60px] w-[180px] shrink-0 overflow-hidden rounded-md border bg-secondary">
-          {cap && <img src={cap.image} alt="captcha" data-testid="captcha-image" />}
+          {cap?.image && <img src={cap.image} alt="Picture check. If you can't see it, use the text question option below." data-testid="captcha-image" />}
         </div>
         <button type="button" onClick={load} aria-label="New captcha" data-testid="captcha-refresh"
           className="rounded-md border p-2 text-muted-foreground transition-colors hover:bg-secondary">
           <RefreshCw className="h-4 w-4" />
         </button>
       </div>
-      <Input value={answer} onChange={(e) => setAnswer(e.target.value.toUpperCase())} maxLength={5}
+      <Input value={answer} onChange={(e) => setAnswer(e.target.value.toUpperCase())} maxLength={5} aria-label="Picture check characters"
         placeholder="Captcha" autoComplete="off" className="tracking-[0.3em]" data-testid="captcha-input" required />
+      <button type="button" onClick={() => setMode("text")} className="text-xs text-primary underline" data-testid="captcha-mode-text">Can't see the picture? Answer a simple text question instead</button>
     </div>
   );
 }

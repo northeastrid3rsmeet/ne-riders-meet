@@ -69,7 +69,7 @@ function VideoSettings({ f, setF }) {
         {f.home_video_path && <span className="text-xs text-muted-foreground" data-testid="video-file-set">Uploaded video is set</span>}
         {f.home_video_path && <Button size="sm" variant="ghost" onClick={() => setF({ ...f, home_video_path: "" })} data-testid="video-remove">Remove uploaded video</Button>}
       </div>
-      <p className="text-xs text-muted-foreground sm:col-span-2">Remember to press Save site content after changing the video.</p>
+      <p className="text-xs text-muted-foreground sm:col-span-2">Remember to press Save site content after changing the video – a new upload only goes live when you save.</p>
     </div>
   );
 }
@@ -89,6 +89,12 @@ function SiteSettings() {
         <UrlUpload label="Home hero image" value={f.hero_image_url} onChange={(v) => setF({ ...f, hero_image_url: v })} testId="hero-upload" />
       </div>
       <VideoSettings f={f} setF={setF} />
+      <div className="rounded-lg border p-4 text-sm" data-testid="share-link-card">
+        <p className="font-semibold">Link to share on WhatsApp / Facebook</p>
+        <p className="mt-1 text-xs text-muted-foreground">Share this link so previews show your SEO title, description and logo. It opens the home page.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2"><code className="rounded bg-secondary px-2 py-1" data-testid="share-link">{`${window.location.origin}/api/share`}</code>
+          <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(`${window.location.origin}/api/share`).then(() => toast.success("Link copied"))} data-testid="share-link-copy">Copy</Button></div>
+      </div>
       <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2">
         <p className="font-semibold sm:col-span-2">Emails sent by the app (SOS alerts, password reset codes)</p>
         <Field label="Sender name"><Input value={f.email_from_name || ""} onChange={(e) => setF({ ...f, email_from_name: e.target.value })} placeholder="North East Riders Meet" data-testid="email-from-name" /></Field>

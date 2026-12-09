@@ -59,6 +59,9 @@ async def group_count(match: dict, field: str):
 async def dashboard(event_id: str, user=Depends(READERS)):
     await expire_overdue()
     scope = scope_filter(user)
+    if not has_role(user, "registration_admin") and (mod_clubs(user) or spoc_states(user)):
+        ors = ([{"club_id": {"$in": mod_clubs(user)}}] if mod_clubs(user) else []) + ([{"state_id": {"$in": spoc_states(user)}}] if spoc_states(user) else [])
+        scope = {"$or": ors}
     m = {"event_id": event_id} | scope
     by_status = await group_count(m, "status")
     active = m | {"status": {"$in": ACTIVE_REG}}
@@ -510,7 +513,10 @@ async def update_edition(eid: str, body: dict, user=Depends(REG_ADMIN)):
 
 @router.delete("/editions/{eid}")
 async def delete_edition(eid: str, user=Depends(REG_ADMIN)):
+    e = await db.editions.find_one({"id": eid}, {"_id": 0, "year": 1})
     await db.editions.delete_one({"id": eid})
+    if e:
+        await db.settings.update_one({"id": "site"}, {"$addToSet": {"removed_edition_years": e["year"]}})
     return {"ok": True}
 
 

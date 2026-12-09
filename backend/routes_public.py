@@ -51,9 +51,14 @@ def _h(s: str) -> str:
 
 
 @router.get("/auth/captcha")
-async def captcha():
-    text = "".join(secrets.choice(CAPTCHA_CHARS) for _ in range(5))
+async def captcha(mode: str = "image"):
     cid = new_id()
+    if mode == "text":
+        words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+        a, b = secrets.randbelow(9) + 1, secrets.randbelow(9) + 1
+        await db.captchas.insert_one({"id": cid, "answer": str(a + b), "expires_at": (now() + timedelta(minutes=10)).isoformat()})
+        return {"captcha_id": cid, "question": f"What is {words[a]} plus {words[b]}? Type the answer as a number."}
+    text = "".join(secrets.choice(CAPTCHA_CHARS) for _ in range(5))
     await db.captchas.insert_one({"id": cid, "answer": text, "expires_at": (now() + timedelta(minutes=10)).isoformat()})
     return {"captcha_id": cid, "image": _captcha_image(text)}
 
@@ -108,7 +113,7 @@ async def login(body: LoginIn):
     user = await db.users.find_one(q, {"_id": 0})
     if not user or not verify_pw(body.password, user["password_hash"]):
         raise HTTPException(401, "Incorrect Rider ID / email or password")
-    if user.get("status") == "disabled":
+    if user.get("status") in ("disabled", "deleted"):
         raise HTTPException(403, "This account is disabled. Contact the NERM team.")
     if user["email"] in SUPER_ADMIN_EMAILS and "super_admin" not in user.get("roles", []):
         await db.users.update_one({"id": user["id"]}, {"$addToSet": {"roles": "super_admin"}})
@@ -458,6 +463,9 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
                 "created_at": now_iso(), "updated_at": now_iso()})
         used_now = await usage(event_id, "package_id")
         over = [p for p in packages.values() if has_cap(p.get("capacity")) and used_now.get(p["id"], 0) > int(p["capacity"])]
+        for cid_ in {p[2]["id"] for p in prepared if p[2] and p[2]["id"] in quotas}:
+            if await db.registrations.count_documents({"event_id": event_id, "club_id": cid_, "status": {"$in": ACTIVE_REG}}) > int(quotas[cid_]):
+                raise HTTPException(400, "Your club's quota was just used up by another booking. Please check again.")
         if over or (has_cap(ev.get("capacity")) and sum(used_now.values()) > int(ev["capacity"])):
             raise HTTPException(400, "Those slots were just taken by someone else. Please choose again.")
     except Exception as exc:
@@ -481,6 +489,9 @@ async def booking_detail(booking_id: str, user: dict) -> dict:
             user, "registration_admin", "finance_admin", "auditor"):
         raise HTTPException(404, "Booking not found")
     b["registrations"] = await db.registrations.find({"booking_id": booking_id}, {"_id": 0, "pass_token": 0}).to_list(200)
+    if user["id"] in b.get("revoked_ids", []) and not has_role(user, "registration_admin", "finance_admin", "auditor"):
+        b["registrations"] = [r for r in b["registrations"] if not r.get("transferred_from") or r["rider_id"] == user["id"]]
+        b["transferred_note"] = "Slots you transferred to other riders are no longer shown here."
     ev = await db.events.find_one({"id": b["event_id"]}, {"_id": 0})
     b["event"] = {k: ev.get(k) for k in ["id", "title", "code", "edition_year", "venue", "start_date", "end_date",
                                           "upi_id", "payee_name", "bank_name", "account_name", "account_number",

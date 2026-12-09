@@ -299,6 +299,12 @@ async def approve_transfer(tr: dict, body: dict, user: dict):
         return await finish_transfer(tr, r, t, new_code, body, user)
     except Exception:
         await db.registrations.update_one({"id": r["id"], "rider_id": t["id"]}, {"$set": {k: r.get(k) for k in REG_SWAP}})
+        await db.bookings.update_one({"id": r["booking_id"]}, {"$pull": {"history": {"ref": tr["id"]}, "revoked_ids": tr["from_id"]},
+                                                             "$addToSet": {"rider_ids": tr["from_id"]}})
+        if not await db.registrations.find_one({"booking_id": r["booking_id"], "rider_id": t["id"]}):
+            await db.bookings.update_one({"id": r["booking_id"]}, {"$pull": {"rider_ids": t["id"]}})
+        await db.transfers.update_many({"cancelled_by": tr["id"]}, {"$set": {"status": "pending"}, "$unset": {"cancelled_by": "", "remarks": ""}})
+        await db.notifications.delete_many({"ref": tr["id"]})
         raise
 
 
@@ -308,15 +314,19 @@ REG_SWAP = ["code", "rider_id", "rider_code", "rider_name", "state_id", "club_id
 
 async def finish_transfer(tr: dict, r: dict, t: dict, new_code: str, body: dict, user: dict):
     tid = tr["id"]
+    dest = t.get("club_id") if t.get("club_status") == "verified" else None
+    q = await db.quotas.find_one({"event_id": r["event_id"], "club_id": dest}, P) if dest and dest != r.get("club_id") else None
+    if q and q.get("quota") not in (None, "") and await db.registrations.count_documents(
+            {"event_id": r["event_id"], "club_id": dest, "status": {"$in": ACTIVE_REG}}) > int(q["quota"]):
+        raise HTTPException(400, "The receiving club's quota was just filled. The slot stays with its owner.")
     r = {**r, "code": new_code}
-    await db.bookings.update_one({"id": r["booking_id"]}, {"$addToSet": {"rider_ids": t["id"]}, "$push": {"history": {
-        "at": now_iso(), "status": "transferred", "note": f"Slot transferred from {tr['from_name']} to {t['name']} (new ID {new_code})", "by": user["name"]}}})
-    b = await db.bookings.find_one({"id": r["booking_id"]}, {"_id": 0, "created_by": 1})
-    if b and b.get("created_by") != tr["from_id"] and not await db.registrations.find_one({"booking_id": r["booking_id"], "rider_id": tr["from_id"]}):
+    await db.bookings.update_one({"id": r["booking_id"]}, {"$addToSet": {"rider_ids": t["id"], "revoked_ids": tr["from_id"]}, "$push": {"history": {
+        "ref": tid, "at": now_iso(), "status": "transferred", "note": f"Slot transferred from {tr['from_name']} to {t['name']} (new ID {new_code})", "by": user["name"]}}})
+    if not await db.registrations.find_one({"booking_id": r["booking_id"], "rider_id": tr["from_id"]}):
         await db.bookings.update_one({"id": r["booking_id"]}, {"$pull": {"rider_ids": tr["from_id"]}})
-    await db.transfers.update_many({"registration_id": r["id"], "status": "pending"}, {"$set": {"status": "cancelled", "remarks": "Slot already transferred"}})
+    await db.transfers.update_many({"registration_id": r["id"], "status": "pending"}, {"$set": {"status": "cancelled", "remarks": "Slot already transferred", "cancelled_by": tid}})
     await db.transfers.update_one({"id": tid}, {"$set": {"status": "approved", "remarks": body.get("remarks"), "decided_by": user["name"], "decided_at": now_iso()}})
     for uid, txt in ((tr["from_id"], f"Your slot {r['code']} was transferred to {t['name']}"), (t["id"], f"{tr['from_name']} transferred NERM slot {r['code']} to you – your pass is ready")):
-        await db.notifications.insert_one({"id": new_id(), "user_id": uid, "read": False, "created_at": now_iso(), "text": txt})
+        await db.notifications.insert_one({"id": new_id(), "user_id": uid, "read": False, "created_at": now_iso(), "text": txt, "ref": tid})
     await audit(user, "transfer.approved", "registration", r["id"], before={"rider": tr["from_code"]}, after={"rider": t["rider_code"]})
     return {"ok": True}
