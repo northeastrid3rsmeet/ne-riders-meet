@@ -95,7 +95,7 @@ def public_user(u: dict) -> dict:
 
 def csv_safe(v):
     s = "" if v is None else str(v)
-    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+    return "'" + s if s.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@", "|", "%") or s[:1] in ("\t", "\r", "\n") else s
 
 
 INACTIVE_UNSET = {"active_key": ""}

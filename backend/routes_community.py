@@ -12,7 +12,7 @@ from logic import ACTIVE_REG, profile_missing
 router = APIRouter(prefix="/api")
 P = {"_id": 0}
 RIDER_PUBLIC = {"_id": 0, "id": 1, "name": 1, "rider_code": 1, "photo_path": 1, "club_id": 1, "last_seen_at": 1, "club_status": 1}
-ONLINE_MIN = 5
+ONLINE_MIN = 3
 OPEN_REG = ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED"]
 
 
@@ -141,9 +141,9 @@ def ticket_scope(user):
     if has_role(user, "registration_admin"):
         return {}
     ors = []
-    if user.get("club_scope"):
+    if "club_moderator" in (user.get("roles") or []) and user.get("club_scope"):
         ors.append({"club_id": {"$in": user["club_scope"]}, "route_to": "club"})
-    if user.get("state_scope"):
+    if "state_spoc" in (user.get("roles") or []) and user.get("state_scope"):
         ors.append({"state_id": {"$in": user["state_scope"]}, "route_to": "zone"})
     if not ors:
         raise HTTPException(403, "No tickets in your scope")
@@ -227,7 +227,10 @@ async def request_transfer(reg_id: str, body: TransferIn, user=Depends(current_u
           "from_id": user["id"], "from_name": user["name"], "from_code": user["rider_code"], "from_club": r.get("club_name"),
           "to_id": t["id"], "to_name": t["name"], "to_code": t["rider_code"], "to_club": tc["name"] if tc else None,
           "reason": body.reason, "status": "pending", "created_at": now_iso()}
-    await db.transfers.insert_one(tr.copy())
+    try:
+        await db.transfers.insert_one(tr.copy())
+    except DuplicateKeyError:
+        raise HTTPException(400, "A transfer request is already pending")
     await audit(user, "transfer.requested", "registration", reg_id, after={"to": t["rider_code"]})
     return tr
 
@@ -257,22 +260,48 @@ async def transfer_decision(tid: str, body: dict, user=Depends(require("registra
         await db.transfers.update_one({"id": tid}, {"$set": {"status": "rejected", "remarks": body.get("remarks"), "decided_by": user["name"]}})
         await audit(user, "transfer.rejected", "registration", tr["registration_id"], reason=body.get("remarks"))
         return {"ok": True}
+    claim = await db.transfers.update_one({"id": tid, "status": "pending"}, {"$set": {"status": "processing"}})
+    if not claim.modified_count:
+        raise HTTPException(400, "Transfer is not pending")
+    try:
+        return await approve_transfer(tr, body, user)
+    except Exception:
+        await db.transfers.update_one({"id": tid, "status": "processing"}, {"$set": {"status": "pending"}})
+        raise
+
+
+async def approve_transfer(tr: dict, body: dict, user: dict):
+    tid = tr["id"]
     r = await db.registrations.find_one({"id": tr["registration_id"]}, P)
     if not r or r["status"] != "CONFIRMED" or r["rider_id"] != tr["from_id"]:
         raise HTTPException(400, "The registration is no longer transferable")
     t = await check_target(tr["to_code"], r["event_id"])
     club = await db.clubs.find_one({"id": t.get("club_id")}, P)
+    if club and club["id"] != r.get("club_id"):
+        q = await db.quotas.find_one({"event_id": r["event_id"], "club_id": club["id"]}, P)
+        if q and q.get("quota") not in (None, ""):
+            used = await db.registrations.count_documents({"event_id": r["event_id"], "club_id": club["id"], "status": {"$in": ACTIVE_REG}})
+            if used + 1 > int(q["quota"]):
+                raise HTTPException(400, f"{club['name']} has used its full quota of {q['quota']} slots")
+    new_code = f"{r['code'].split('-T')[0]}-T{secrets.randbelow(9000) + 1000}"
     try:
-        await db.registrations.update_one({"id": r["id"], "status": "CONFIRMED", "rider_id": tr["from_id"]}, {"$set": {
-            "rider_id": t["id"], "rider_code": t["rider_code"], "rider_name": t["name"], "state_id": t.get("state_id"),
+        res = await db.registrations.update_one({"id": r["id"], "status": "CONFIRMED", "rider_id": tr["from_id"]}, {"$set": {
+            "code": new_code, "rider_id": t["id"], "rider_code": t["rider_code"], "rider_name": t["name"], "state_id": t.get("state_id"),
             "club_id": club["id"] if club else None, "club_name": club["name"] if club else None,
             "club_type": club.get("club_type") if club else None, "active_key": f"{r['event_id']}:{t['id']}",
             "pass_token": secrets.token_urlsafe(18), "pass_status": "active", "updated_at": now_iso(),
-            "transferred_from": {"rider_code": tr["from_code"], "name": tr["from_name"], "at": now_iso()}}})
+            "transferred_from": {"rider_code": tr["from_code"], "name": tr["from_name"], "code": r["code"], "at": now_iso()}}})
     except DuplicateKeyError:
         raise HTTPException(400, f"{t['name']} is already registered for this event")
+    if not res.modified_count:
+        raise HTTPException(400, "The registration changed while approving; please refresh and try again")
+    r["code"] = new_code
     await db.bookings.update_one({"id": r["booking_id"]}, {"$addToSet": {"rider_ids": t["id"]}, "$push": {"history": {
-        "at": now_iso(), "status": "transferred", "note": f"Slot {r['code']} transferred from {tr['from_name']} to {t['name']}", "by": user["name"]}}})
+        "at": now_iso(), "status": "transferred", "note": f"Slot transferred from {tr['from_name']} to {t['name']} (new ID {new_code})", "by": user["name"]}}})
+    b = await db.bookings.find_one({"id": r["booking_id"]}, {"_id": 0, "created_by": 1})
+    if b and b.get("created_by") != tr["from_id"] and not await db.registrations.find_one({"booking_id": r["booking_id"], "rider_id": tr["from_id"]}):
+        await db.bookings.update_one({"id": r["booking_id"]}, {"$pull": {"rider_ids": tr["from_id"]}})
+    await db.transfers.update_many({"registration_id": r["id"], "status": "pending"}, {"$set": {"status": "cancelled", "remarks": "Slot already transferred"}})
     await db.transfers.update_one({"id": tid}, {"$set": {"status": "approved", "remarks": body.get("remarks"), "decided_by": user["name"], "decided_at": now_iso()}})
     for uid, txt in ((tr["from_id"], f"Your slot {r['code']} was transferred to {t['name']}"), (t["id"], f"{tr['from_name']} transferred NERM slot {r['code']} to you – your pass is ready")):
         await db.notifications.insert_one({"id": new_id(), "user_id": uid, "read": False, "created_at": now_iso(), "text": txt})

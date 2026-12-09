@@ -27,12 +27,33 @@ export function AuthProvider({ children }) {
 
   useEffect(() => { refresh(); loadSite(); }, [refresh, loadSite]);
 
+  useEffect(() => {
+    const s = site.settings || {};
+    if (s.seo_title || s.site_name) document.title = s.seo_title || `${s.site_name} | NERM Online`;
+    const meta = (attr, key, val) => {
+      if (!val) return;
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`);
+      if (!el) { el = document.createElement("meta"); el.setAttribute(attr, key); document.head.appendChild(el); }
+      el.setAttribute("content", val);
+    };
+    meta("name", "description", s.seo_description);
+    meta("name", "keywords", s.seo_keywords);
+    meta("property", "og:title", s.seo_title || s.site_name);
+    meta("property", "og:description", s.seo_description);
+    meta("property", "og:image", s.logo_url);
+  }, [site]);
+
   const signIn = (data) => {
     localStorage.setItem("nerm_token", data.token);
     setUser(data.user);
     refresh();
   };
-  const signOut = () => { api.post("/auth/logout").catch(() => {}).finally(() => localStorage.removeItem("nerm_token")); setUser(null); };
+  const signOut = () => {
+    const token = localStorage.getItem("nerm_token");
+    localStorage.removeItem("nerm_token");
+    setUser(null);
+    api.post("/auth/logout", null, { headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  };
 
   return (
     <AuthCtx.Provider value={{ user, loading, refresh, signIn, signOut, site, loadSite }}>

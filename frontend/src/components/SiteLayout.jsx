@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { Bell as BellIcon, Bike, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, ScanLine, Ticket, User, Users } from "lucide-react";
+import { Bell as BellIcon, Bike, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, Radar, Route, ScanLine, Ticket, User, Users } from "lucide-react";
+import { SosFab } from "@/components/RiderTools";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Logo } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ const links = (user) => [
   { to: "/", label: "Home", icon: Home, end: true },
   { to: "/register", label: "Register", icon: Bike },
   { to: "/clubs", label: "Clubs", icon: Users },
+  ...(user ? [{ to: "/rides", label: "Rides", icon: Route }] : []),
   { to: "/help", label: "Help", icon: HelpCircle },
   ...(user ? [{ to: "/profile", label: "My NERM", icon: Ticket }] : []),
   ...(user?.roles?.length ? [{ to: "/admin", label: "Admin", icon: LayoutDashboard }] : []),
@@ -23,18 +25,27 @@ const navCls = ({ isActive }) =>
   `flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${isActive ? "bg-accent text-accent-foreground" : "text-foreground/80 hover:bg-secondary"}`;
 
 function Bell() {
+  const nav = useNavigate();
   const [items, setItems] = useState([]);
-  useEffect(() => { api.get("/me/notifications").then((r) => setItems(r.data)).catch(() => {}); }, []);
+  useEffect(() => {
+    const load = () => api.get("/me/notifications").then((r) => setItems(r.data)).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, []);
   const unread = items.filter((n) => !n.read).length;
+  const sos = items.some((n) => !n.read && n.kind === "sos");
   return (
     <DropdownMenu onOpenChange={(o) => { if (o && unread) { api.post("/me/notifications/read"); setItems(items.map((n) => ({ ...n, read: true }))); } }}>
       <DropdownMenuTrigger className="relative rounded-md p-2 hover:bg-secondary" aria-label="Notifications" data-testid="notifications-bell">
-        <BellIcon className="h-5 w-5" />{unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary" />}
+        <BellIcon className={`h-5 w-5 ${sos ? "text-[#b91c1c]" : ""}`} />{unread > 0 && <span className={`absolute right-1 top-1 h-2 w-2 rounded-full ${sos ? "animate-ping bg-[#b91c1c]" : "bg-primary"}`} data-testid="notifications-unread" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuLabel>Notifications</DropdownMenuLabel>
         {!items.length && <p className="px-2 py-3 text-sm text-muted-foreground">Nothing yet</p>}
-        {items.slice(0, 10).map((n) => <p key={n.id} className="border-t px-2 py-2 text-sm">{n.text}</p>)}
+        {items.slice(0, 10).map((n) => (
+          <p key={n.id} onClick={() => n.link && nav(n.link)} className={`border-t px-2 py-2 text-sm ${n.kind === "sos" ? "cursor-pointer font-medium text-[#b91c1c]" : ""}`} data-testid={`notification-${n.id}`}>{n.text}</p>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -59,6 +70,9 @@ function UserMenu({ user, signOut }) {
         <DropdownMenuItem onClick={() => nav("/profile?tab=support")} data-testid="menu-support"><LifeBuoy className="mr-2 h-4 w-4" />Contact support</DropdownMenuItem>
         {hasRole(user, "gate_scanner", "registration_admin") && (
           <DropdownMenuItem onClick={() => nav("/gate")} data-testid="menu-gate"><ScanLine className="mr-2 h-4 w-4" />Gate scanner</DropdownMenuItem>
+        )}
+        {hasRole(user, "registration_admin", "club_moderator") && (
+          <DropdownMenuItem onClick={() => nav("/sos-monitor")} data-testid="menu-sos-monitor"><Radar className="mr-2 h-4 w-4" />SOS Monitor</DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => { signOut(); nav("/"); }} data-testid="menu-logout"><LogOut className="mr-2 h-4 w-4" />Log out</DropdownMenuItem>
@@ -148,6 +162,7 @@ export default function SiteLayout() {
     <div className="flex min-h-screen flex-col">
       <TopNav />
       <main className="flex-1"><Outlet /></main>
+      <SosFab />
       <Footer />
     </div>
   );

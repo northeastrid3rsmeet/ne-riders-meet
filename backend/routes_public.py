@@ -137,7 +137,7 @@ async def change_password(body: PwIn, user=Depends(current_user)):
 
 @router.post("/auth/logout")
 async def logout(user=Depends(current_user)):
-    await db.users.update_one({"id": user["id"]}, {"$inc": {"token_version": 1}})
+    await db.users.update_one({"id": user["id"]}, {"$inc": {"token_version": 1}, "$unset": {"last_seen_at": ""}})
     return {"ok": True}
 
 

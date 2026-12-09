@@ -8,6 +8,7 @@ import { Avatar, Empty, Field, Spinner, StatusPill } from "@/components/common";
 import ProfileEditor from "@/components/ProfileEditor";
 import PassCard from "@/components/PassCard";
 import SupportPanel, { TransferButton } from "@/components/SupportPanel";
+import { InstallApp } from "@/components/RiderTools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -147,6 +148,8 @@ export default function Profile() {
   const [params] = useSearchParams();
   const [clubName, setClubName] = useState(null);
   const [tab, setTab] = useState(null);
+  const urlTab = params.get("tab");
+  useEffect(() => { if (urlTab) setTab(urlTab); }, [urlTab]);
   useEffect(() => {
     if (user?.club_id) api.get("/clubs").then((r) => setClubName(r.data.find((c) => c.id === user.club_id)?.name));
   }, [user?.club_id]);
@@ -155,6 +158,7 @@ export default function Profile() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <Header user={{ ...user, club_name: clubName }} refresh={refresh} />
+      <div className="mt-4"><InstallApp /></div>
       {missing.length > 0 && (
         <div className="mt-4 flex items-start gap-3 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="profile-incomplete-banner">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

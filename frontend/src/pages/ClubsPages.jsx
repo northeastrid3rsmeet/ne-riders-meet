@@ -87,6 +87,7 @@ export function Clubs() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <PageHeader title="Club discovery" sub="Explore NEAR and North East clubs by zone, join your club and get approved by its moderators." />
+      <div className="mb-4"><ZoneCard onZone={setZone} /></div>
       {user && <OnlineNow />}
       <div className="mb-4 flex gap-2">
         {[["explore", "Explore"], ...(user ? [["mine", "My club"]] : [])].map(([k, l]) => (

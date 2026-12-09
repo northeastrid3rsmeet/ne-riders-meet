@@ -4,18 +4,21 @@ import ReactMarkdownless from "@/components/Prose";
 import { ChevronRight, Search, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { Empty, PageHeader, Spinner } from "@/components/common";
+import { ContactCard } from "@/components/SupportPanel";
 import { Input } from "@/components/ui/input";
 
 export function Help() {
   const [items, setItems] = useState(null);
+  const [contacts, setContacts] = useState([]);
   const [q, setQ] = useState("");
-  useEffect(() => { api.get("/help").then((r) => setItems(r.data)); }, []);
+  useEffect(() => { api.get("/help").then((r) => setItems(r.data)); api.get("/support/contacts").then((r) => setContacts(r.data.filter((c) => c.kind === "webmaster" || c.kind === "whatsapp"))).catch(() => {}); }, []);
   if (!items) return <Spinner />;
   const shown = items.filter((a) => (a.title + a.summary).toLowerCase().includes(q.toLowerCase()));
   const cats = [...new Set(shown.map((a) => a.category || "General"))];
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <PageHeader title="Help & guides" sub="Everything about registering, paying and your pass." />
+      {contacts.length > 0 && <div className="mb-6 grid gap-3 sm:grid-cols-2" data-testid="help-support-contacts">{contacts.map((c) => <ContactCard key={c.id} c={c} highlight />)}</div>}
       <div className="relative mb-6"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search guides" className="pl-9" data-testid="help-search" /></div>
       {!shown.length && <Empty title="No guides match" />}

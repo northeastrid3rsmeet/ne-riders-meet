@@ -21,6 +21,8 @@ import AdminClubs from "@/pages/admin/AdminClubs";
 import AdminMembers from "@/pages/admin/AdminMembers";
 import AdminContent, { AdminAudit, AdminReports } from "@/pages/admin/AdminContent";
 import GateScanner from "@/pages/admin/GateScanner";
+import Rides from "@/pages/Rides";
+import SosMonitor from "@/pages/SosMonitor";
 
 function Private({ children, staff = false }) {
   const { user, loading } = useAuth();
@@ -55,6 +57,8 @@ export default function App() {
             <Route path="/register" element={<Private><Register /></Private>} />
             <Route path="/bookings" element={<Private><Bookings /></Private>} />
             <Route path="/bookings/:id" element={<Private><BookingDetail /></Private>} />
+            <Route path="/rides" element={<Private><Rides /></Private>} />
+            <Route path="/sos-monitor" element={<Private staff><SosMonitor /></Private>} />
             <Route path="/gate" element={<Private staff><div className="px-4 py-6"><GateScanner /></div></Private>} />
             <Route path="/admin" element={<Private staff><AdminLayout /></Private>}>
               <Route index element={<AdminDashboard />} />

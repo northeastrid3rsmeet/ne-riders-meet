@@ -22,6 +22,13 @@
         Learn how to configure a non-root public URL by running `npm run build`.
         -->
         <title>NERM Online | North East Riders Meet</title>
+        <link rel="manifest" href="/api/manifest.json" />
+        <link rel="apple-touch-icon" href="/api/app-icon/180.png" />
+        <link rel="icon" type="image/png" href="/api/app-icon/192.png" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta property="og:title" content="NERM Online | North East Riders Meet" />
+        <meta property="og:description" content="North East Riders Meet – permanent rider profiles and yearly NERM registration" />
+        <script>window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__nermInstall=e;});if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){});});}</script>
         <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>
         <script src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
     </head>

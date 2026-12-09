@@ -15,7 +15,9 @@ const SITE = [["site_name", "Site name"], ["tagline", "Tagline"], ["hero_title",
   ["hero_subtitle", "Hero subtitle", "textarea"], ["about_title", "About section title"], ["footer_text", "Footer text"], ["about_text", "About text", "textarea"],
   ["contact_email", "Contact email"], ["contact_phone", "Contact phone"], ["whatsapp", "WhatsApp number"], ["facebook", "Facebook URL"],
   ["instagram", "Instagram URL"], ["youtube", "YouTube URL"], ["privacy_notice", "Default privacy notice", "textarea"],
-  ["stats_text", "Home page numbers (one per line: value | label)", "textarea"], ["timeline_title", "Home page editions title"]];
+  ["stats_text", "Home page numbers (one per line: value | label)", "textarea"], ["timeline_title", "Home page editions title"],
+  ["app_short_name", "App name on phone home screen"], ["seo_title", "SEO title (browser tab & search results)"],
+  ["seo_keywords", "SEO keywords (comma separated)"], ["seo_description", "SEO description (search results & link previews)", "textarea"]];
 
 function UrlUpload({ label, value, onChange, testId }) {
   const pick = async (e) => {

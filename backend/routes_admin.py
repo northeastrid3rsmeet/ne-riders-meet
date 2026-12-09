@@ -58,13 +58,18 @@ async def group_count(match: dict, field: str):
 @router.get("/dashboard")
 async def dashboard(event_id: str, user=Depends(READERS)):
     await expire_overdue()
-    m = {"event_id": event_id} | scope_filter(user)
+    scope = scope_filter(user)
+    m = {"event_id": event_id} | scope
     by_status = await group_count(m, "status")
     active = m | {"status": {"$in": ACTIVE_REG}}
     states = {s["id"]: s["name"] for s in await db.states.find({}, P).to_list(100)}
     by_state = {states.get(k, "Not set"): v for k, v in (await group_count(active, "state_id")).items()}
     by_club = {(k if k != "None" else "Independent"): v for k, v in (await group_count(active, "club_name")).items()}
     by_package = await group_count(active, "package_name")
+    if scope:
+        return {"by_status": by_status, "by_state": by_state, "by_club": by_club, "by_package": by_package, "bookings": {},
+                "pending_verification": await db.registrations.count_documents(m | {"status": "PENDING_VERIFICATION"}),
+                "payment_review": None, "riders_total": sum(by_status.values()), "scoped": True}
     pay = await db.bookings.aggregate([{"$match": {"event_id": event_id}},
                                        {"$group": {"_id": "$status", "n": {"$sum": 1}, "amt": {"$sum": {"$ifNull": ["$payment.received_amount", "$amount"]}}}}]).to_list(50)
     pending_verify = await db.registrations.count_documents(m | {"status": "PENDING_VERIFICATION"})
@@ -484,18 +489,21 @@ async def update_state(sid: str, body: dict, user=Depends(REG_ADMIN)):
     return {"ok": True}
 
 
+EDITION_FIELDS = ["venue", "host_club", "notes", "edition", "story", "host_logo_path"]
+
+
 @router.post("/editions")
 async def add_edition(body: dict, user=Depends(REG_ADMIN)):
     if not body.get("year"):
         raise HTTPException(400, "Year is required")
-    e = {"id": new_id(), "year": int(body["year"])} | pick(body, ["venue", "host_club", "notes"])
+    e = {"id": new_id(), "year": int(body["year"])} | pick(body, EDITION_FIELDS)
     await db.editions.insert_one(e.copy())
     return e
 
 
 @router.put("/editions/{eid}")
 async def update_edition(eid: str, body: dict, user=Depends(REG_ADMIN)):
-    upd = pick(body, ["venue", "host_club", "notes"]) | ({"year": int(body["year"])} if body.get("year") else {})
+    upd = pick(body, EDITION_FIELDS) | ({"year": int(body["year"])} if body.get("year") else {})
     await db.editions.update_one({"id": eid}, {"$set": upd})
     return {"ok": True}
 
@@ -583,7 +591,8 @@ async def reset_password(uid: str, body: dict, user=Depends(require())):
 # ---------- content ----------
 SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about_title", "about_text", "contact_email",
                    "contact_phone", "whatsapp", "facebook", "instagram", "youtube", "logo_url", "hero_image_url",
-                   "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title"]
+                   "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title",
+                   "seo_title", "seo_description", "seo_keywords", "app_short_name"]
 
 
 @router.get("/settings")

@@ -19,6 +19,7 @@ export function FormGrid({ spec, value, onChange, cols = "sm:grid-cols-2" }) {
           <Field label={label}>
             {type === "textarea" ? <Textarea rows={3} value={value[k] ?? ""} onChange={(e) => onChange({ ...value, [k]: e.target.value })} data-testid={`f-${k}`} />
               : type === "switch" ? <div className="pt-1"><Switch checked={!!value[k]} onCheckedChange={(v) => onChange({ ...value, [k]: v })} data-testid={`f-${k}`} /></div>
+              : type === "image" ? <ImageUpload label="" path={value[k]} purpose="club_logo" onUploaded={(p) => onChange({ ...value, [k]: p })} testId={`f-${k}`} />
               : type === "select" ? <SimpleSelect value={value[k]} onChange={(v) => onChange({ ...value, [k]: v })} placeholder="Select" options={opts} className="w-full" testId={`f-${k}`} />
               : <Input type={type} value={value[k] ?? ""} onChange={(e) => onChange({ ...value, [k]: type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value })} data-testid={`f-${k}`} />}
           </Field>
@@ -110,11 +111,12 @@ function Editions() {
   const [items, setItems] = useState([]);
   const load = () => api.get("/editions").then((r) => setItems(r.data));
   useEffect(() => { load(); }, []);
-  const spec = [["year", "Year", "number"], ["venue", "Venue"], ["host_club", "Host club"], ["notes", "Notes"]];
+  const spec = [["year", "Year", "number"], ["edition", "Edition no.", "number"], ["venue", "Venue"], ["host_club", "Host club"], ["notes", "Notes"],
+    ["host_logo_path", "Host club logo", "image"], ["story", "Short story of this edition", "textarea"]];
   const wrap = (fn) => async (x) => { try { await fn(x); toast.success("Saved"); load(); } catch (e) { toast.error(errMsg(e)); } };
   return (
     <div>
-      <p className="mb-3 text-sm text-muted-foreground">Past NERM editions shown in every rider's attendance history.</p>
+      <p className="mb-3 text-sm text-muted-foreground">Past NERM editions shown on the home page and in every rider's attendance history. Add the host club logo and a short story for each.</p>
       <Rows items={items} spec={spec} testId="editions" addLabel="Add edition"
         onSave={wrap((r) => api.put(`/admin/editions/${r.id}`, r))} onDelete={wrap((r) => api.delete(`/admin/editions/${r.id}`))}
         onAdd={wrap(() => api.post("/admin/editions", { year: new Date().getFullYear() - 1, venue: "" }))} />

@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { api, fmtDate, inr, publicFile } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { QuickActions, ZoneCard } from "@/components/RiderTools";
 
 const STEPS = [
   { icon: IdCard, title: "Create your permanent profile", text: "One NERM Rider ID for life – your details, bikes, club and emergency contacts." },
@@ -52,7 +53,7 @@ function EventCard({ ev }) {
 }
 
 export default function Landing() {
-  const { site } = useAuth();
+  const { site, user } = useAuth();
   const s = site.settings || {};
   const ev = site.event;
   const [faqs, setFaqs] = useState([]);
@@ -93,6 +94,17 @@ export default function Landing() {
         </section>
       )}
 
+      <section className="mx-auto grid max-w-7xl gap-4 px-4 pt-10 sm:px-6 md:grid-cols-2">
+        <ZoneCard />
+        {user ? <QuickActions /> : (
+          <div className="flex flex-col justify-center rounded-xl border bg-card p-5" data-testid="home-join-card">
+            <p className="font-display text-xl font-bold text-[var(--chocolate)]">Ride with your club</p>
+            <p className="mt-1 text-sm text-muted-foreground">Sign in to join club rides, see who's online and send an SOS if you're in trouble on the road.</p>
+            <Button asChild className="mt-4 w-fit" data-testid="home-join-signup"><Link to="/signup">Create your rider profile</Link></Button>
+          </div>
+        )}
+      </section>
+
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
         <h2 className="font-display text-2xl font-bold text-[var(--chocolate)] sm:text-3xl">From profile to gate in five steps</h2>
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -123,11 +135,16 @@ export default function Landing() {
           <h2 className="font-display text-2xl font-bold text-[var(--chocolate)] sm:text-3xl">{s.timeline_title || "Edition by edition, the story grew"}</h2>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[...editions].sort((a, b) => a.year - b.year).map((e, i) => (
-              <div key={e.id} className="tribal-frame rounded-lg border bg-card p-5 pt-7" data-testid={`edition-${e.year}`}>
-                <p className="flex items-baseline justify-between"><span className="font-display tnum text-2xl font-bold text-primary">{e.year}</span><span className="text-xs text-muted-foreground">Edition {e.edition || i + 1}</span></p>
+              <div key={e.id} className="tribal-frame flex flex-col rounded-lg border bg-card p-5 pt-7" data-testid={`edition-${e.year}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div><p className="font-display tnum text-2xl font-bold text-primary">{e.year}</p><p className="text-xs text-muted-foreground">Edition {e.edition || i + 1}</p></div>
+                  {e.host_logo_path ? <img src={publicFile(e.host_logo_path)} alt={e.host_club} className="h-14 w-14 rounded-full border bg-white object-contain p-1" data-testid={`edition-logo-${e.year}`} />
+                    : <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-dashed text-[10px] text-muted-foreground" data-testid={`edition-logo-${e.year}`}>Club logo</div>}
+                </div>
                 <p className="mt-2 font-semibold">{e.venue}</p>
                 <p className="text-sm text-muted-foreground">Hosted by {e.host_club || "—"}</p>
                 {e.notes && <p className="mt-2 text-sm">{e.notes}</p>}
+                <p className={`mt-3 border-t pt-3 text-sm ${e.story ? "" : "italic text-muted-foreground"}`} data-testid={`edition-story-${e.year}`}>{e.story || "[Story of this edition coming soon]"}</p>
               </div>
             ))}
           </div>

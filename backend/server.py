@@ -10,6 +10,7 @@ from starlette.middleware.cors import CORSMiddleware
 from core import client, db, new_id, now_iso
 from routes_admin import router as admin_router
 from routes_community import router as community_router
+from routes_extras import router as extras_router
 from routes_public import router as public_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -53,7 +54,12 @@ INDEXES: dict[str, list[IndexModel]] = {
     "help_articles": [IndexModel([("slug", ASCENDING)], name="slug", unique=True)],
     "counters": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "tickets": [IndexModel([("user_id", ASCENDING), ("updated_at", DESCENDING)], name="user_time")],
-    "transfers": [IndexModel([("registration_id", ASCENDING), ("status", ASCENDING)], name="reg_status")],
+    "transfers": [IndexModel([("registration_id", ASCENDING), ("status", ASCENDING)], name="reg_status"),
+                  IndexModel([("registration_id", ASCENDING)], name="one_pending", unique=True,
+                             partialFilterExpression={"status": "pending"})],
+    "rides": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("ride_date", ASCENDING)], name="date")],
+    "sos": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("created_at", DESCENDING)], name="time"),
+            IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
     "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
     "editions": [IndexModel([("year", DESCENDING)], name="year")],
 }
@@ -181,6 +187,7 @@ async def seed() -> None:
 app = FastAPI()
 app.include_router(public_router)
 app.include_router(community_router)
+app.include_router(extras_router)
 app.include_router(admin_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])

@@ -39,14 +39,14 @@ export default function AdminDashboard() {
       <div className="grid grid-cols-2 divide-x divide-y rounded-lg border bg-card sm:grid-cols-4 sm:divide-y-0">
         <Stat label="Confirmed riders" value={confirmed} testId="stat-confirmed" />
         <Stat label="Awaiting verification" value={d.pending_verification} testId="stat-pending-verification" />
-        <Stat label="Payments to review" value={d.payment_review} testId="stat-payment-review" />
-        <Stat label="Collected (verified)" value={inr(collected)} testId="stat-collected" />
+        <Stat label="Payments to review" value={d.scoped ? "—" : d.payment_review} testId="stat-payment-review" />
+        <Stat label="Collected (verified)" value={d.scoped ? "—" : inr(collected)} testId="stat-collected" />
       </div>
       <div className="mt-3 grid grid-cols-2 divide-x rounded-lg border bg-card sm:grid-cols-4">
         <Stat label="Checked in" value={s.CHECKED_IN || 0} testId="stat-checked-in" />
         <Stat label="Awaiting payment" value={s.PAYMENT_PENDING || 0} />
         <Stat label="Rejected / cancelled" value={(s.REJECTED || 0) + (s.CANCELLED || 0)} />
-        <Stat label="Rider profiles" value={d.riders_total} />
+        <Stat label={d.scoped ? "Registrations in your scope" : "Rider profiles"} value={d.riders_total} />
       </div>
       <div className="mt-4 flex flex-wrap gap-2 text-sm">
         <Link to="/admin/verification" className="rounded-md border bg-card px-3 py-2 hover:bg-secondary">Open verification queue →</Link>
