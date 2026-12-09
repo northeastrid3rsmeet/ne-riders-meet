@@ -85,14 +85,28 @@ async def send_gmail(to: list[str], subject: str, html: str, from_name: str, rep
     return f"gmail:{body.get('id', '')}:{body.get('threadId', '')}"
 
 
-async def bounced_recipients(thread_id: str) -> list[str]:
-    r = await call_provider(os.environ["GMAIL_CONNECTION_ID"], "GET", f"{GMAIL}/threads/{thread_id}",
-                            params=[("format", "metadata"), ("metadataHeaders", "From"), ("metadataHeaders", "X-Failed-Recipients")])
+async def bounced_recipients(thread_id: str, candidates: list[str]) -> list[str]:
+    cid = os.environ["GMAIL_CONNECTION_ID"]
+    cands = {c.lower() for c in candidates}
+    params = [("format", "metadata"), ("metadataHeaders", "From"), ("metadataHeaders", "X-Failed-Recipients")]
+    msgs = []
+    r = await call_provider(cid, "GET", f"{GMAIL}/threads/{thread_id}", params=params)
     if r.status_code >= 300:
         raise ConnectorError("provider_error", f"Gmail thread read failed: {r.status_code}")
+    msgs += r.json().get("messages", [])
+    r = await call_provider(cid, "GET", f"{GMAIL}/messages", params={"q": "from:(mailer-daemon OR postmaster) newer_than:3d", "maxResults": 20})
+    if r.status_code < 300:
+        for m in r.json().get("messages", []):
+            if m.get("threadId") != thread_id:
+                d = await call_provider(cid, "GET", f"{GMAIL}/messages/{m['id']}", params=params)
+                if d.status_code < 300:
+                    msgs.append(d.json())
     failed = set()
-    for m in r.json().get("messages", []):
+    for m in msgs:
         h = {x["name"].lower(): x["value"] for x in m.get("payload", {}).get("headers", [])}
-        if "mailer-daemon" in h.get("from", "").lower() or "postmaster" in h.get("from", "").lower():
-            failed |= {a.strip().lower() for a in h.get("x-failed-recipients", "").split(",") if a.strip()}
+        if not any(k in h.get("from", "").lower() for k in ("mailer-daemon", "postmaster")):
+            continue
+        listed = {a.strip().lower() for a in h.get("x-failed-recipients", "").split(",") if a.strip()}
+        snippet = (m.get("snippet") or "").lower()
+        failed |= (listed & cands) | {c for c in cands if c in snippet}
     return sorted(failed)

@@ -48,5 +48,11 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Emails (SOS + password reset) now sent through the connected NERM Gmail (northeastridersmeet@gmail.com) via Gmail connector (backend/gmail_sender.py, GMAIL_CONNECTION_ID); platform sender is a backup; example.com/.test/.invalid addresses are skipped. SOS responds instantly; email status shown in banner.
 - Backlog (iteration 6): bounce tracking, deeper anonymization (tickets/transfers/bookings names), deletion ordering, processing-transfer uniqueness, backup-sender status/duplicate on timeout, reset enumeration during outage, concurrent SOS email status ordering.
 
+## 2026-12-09 (round 6)
+- Registration confirmation emails (backend/notify_mail.py) from the NERM Gmail: on verification approve, on auto-verified/club bookings, and on payment verified (creator + confirmed riders); logged in db.email_log.
+- SOS delivery tracking: SOS stores email_via/email_to/email_threads; SOS Monitor checks Gmail bounce messages (thread + recent mailer-daemon mail, headers or snippet, limited to attempted recipients) for active alerts and shows "Email bounced – phone these responders" with tel links.
+- Backlog (iteration 7): backup-sender bounce tracking, bounce-check error shown in monitor, case-insensitive contact lookup, override-approval emails, per-update email status, email retry/outbox, group booking pay-now email to creator, free auto-confirmed wording, dedupe approval emails, SOS banner shared-device/offline polish.
+
+
 
 

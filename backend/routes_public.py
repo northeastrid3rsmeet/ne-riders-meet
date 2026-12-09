@@ -18,6 +18,7 @@ from logic import (ACTIVE_REG, ATTENDED, eligible_phase, event_or_404, expire_ov
                    rand_code, recalc_amount, refresh_booking, usage)
 from pymongo.errors import DuplicateKeyError
 from storage import APP_NAME, MIME_TYPES, get_object, put_object
+from notify_mail import registration_verified
 
 router = APIRouter(prefix="/api")
 CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -478,6 +479,8 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     await push_history(booking_id, "submitted", f"Booking submitted for {len(prepared)} rider(s)", user)
     await audit(user, "booking.created", "booking", booking_id, after={"ref": booking["ref"], "riders": codes})
     await refresh_booking(booking_id, user)
+    for reg in await db.registrations.find({"booking_id": booking_id, "status": "VERIFIED"}, {"_id": 0}).to_list(100):
+        await registration_verified(reg)
     return await booking_detail(booking_id, user)
 
 

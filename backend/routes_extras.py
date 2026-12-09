@@ -237,7 +237,7 @@ async def check_bounces(s: dict) -> dict:
     try:
         failed = set()
         for th in s["email_threads"]:
-            failed |= set(await bounced_recipients(th))
+            failed |= set(await bounced_recipients(th, s.get("email_to") or []))
     except Exception as exc:
         logger.warning("bounce check failed: %s", exc)
         return s
@@ -304,7 +304,10 @@ def sos_scope(user: dict) -> dict:
 async def list_sos(status: str | None = None, user=Depends(current_user)):
     m = sos_scope(user) | ({"status": status} if status else {})
     items = await db.sos.find(m, P).sort("created_at", -1).limit(200).to_list(200)
-    items[:10] = await asyncio.gather(*(check_bounces(s) for s in items[:10]))
+    active = [i for i, s in enumerate(items) if s["status"] != "resolved"][:20]
+    checked = await asyncio.gather(*(check_bounces(items[i]) for i in active))
+    for i, s in zip(active, checked):
+        items[i] = s
     return items
 
 
