@@ -32,3 +32,9 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Fixes: a rider whose club request was rejected can ask again; past checked-in events no longer block joining or leaving a club; only approved club members can book for friends.
 - Open findings from testing iteration 2 are listed in the finish summary (backlog).
 
+## 2026-12-09 (round 2)
+- Added: past-edition host logo + short story (admin-editable; placeholders on home), club rides (/rides, moderators create, only approved club members join), SOS button + Quick actions, SOS alerts via notification bell (polls 30s) + email (Emergent managed email) to Web Master/admins and club moderators, SOS Monitor (/sos-monitor), zone detection by phone location (/api/zone/detect), Install App card in Profile (PWA manifest/icons/sw), editable app short name + SEO title/keywords/description.
+- Fixes: transfer recipient lookup/confirm, race-safe approval, destination quota check, new registration code on transfer, CSV formula safety incl. leading spaces, moderator dashboard hides payment totals, online window 3 min + logout clears presence, support error/retry banners, Help shows Web Master contacts, Clubs page import fix, requirements updated, SOS email no longer links using request Host header.
+- Backlog (testing iteration 3 open findings): SOS delivery status shown to rider + SOS status history; SOS retry with location; SOS monitor offline warning; transfer approval rollback; atomic quota; stale role scopes (state_scope/club_scope without role, finance+moderator dashboard); password reset; accessible CAPTCHA; profile deletion; manual state pick on zone card; ride edit; SEO tags in static HTML for link previews.
+
+

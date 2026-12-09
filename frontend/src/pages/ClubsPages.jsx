@@ -5,6 +5,7 @@ import { MapPin, Search, Shield, Users } from "lucide-react";
 import { api, errMsg, publicFile } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Empty, Field, PageHeader, Spinner, StatusPill } from "@/components/common";
+import { ZoneCard } from "@/components/RiderTools";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";

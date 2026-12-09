@@ -159,7 +159,7 @@ async def sos_recipients(club_id: str | None) -> tuple[list[dict], list[str]]:
     return staff, sorted(emails)[:50]
 
 
-async def email_sos(s: dict, emails: list[str], app_url: str):
+async def email_sos(s: dict, emails: list[str]):
     loc = f"{s['lat']:.5f}, {s['lon']:.5f}" if s.get("lat") is not None else "Location not shared"
     rows = "".join(f'<tr><td style="padding:4px 12px 4px 0;color:#6b4f3a">{escape(k)}</td><td style="padding:4px 0"><b>{escape(str(v))}</b></td></tr>'
                    for k, v in [("Rider", f"{s['rider_name']} ({s['rider_code']})"), ("Phone", s.get("phone") or "—"), ("Club", s.get("club_name") or "Independent"),
@@ -167,7 +167,7 @@ async def email_sos(s: dict, emails: list[str], app_url: str):
     html = (f'<table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Arial,sans-serif;color:#2b1a0e">'
             f'<h2 style="color:#b91c1c;margin:0 0 12px">SOS emergency alert</h2><p>A rider has pressed SOS in the {escape(EMAIL_FROM_NAME)} app.</p>'
             f'<table role="presentation">{rows}</table>'
-            f'<p style="margin-top:16px"><a href="{escape(app_url)}" style="background:#b91c1c;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Open SOS Monitor</a></p>'
+            f'<p style="margin-top:16px"><b>Open the NERM app → SOS Monitor</b> to acknowledge and resolve this alert.</p>'
             f'<p style="font-size:12px;color:#888;margin-top:24px">Sent by {escape(EMAIL_FROM_NAME)}. We never ask for your password by email.</p></td></tr></table>')
     try:
         await send_email(to=emails, subject=f"SOS: {s['rider_name']} needs help", html=html, idempotency_key=f"sos-{s['id']}")
@@ -195,7 +195,7 @@ async def raise_sos(body: SosIn, request: Request, user=Depends(current_user)):
     if notes:
         await db.notifications.insert_many(notes)
     if emails:
-        asyncio.create_task(email_sos(s, emails, f"https://{request.headers.get('host', '')}/sos-monitor"))
+        asyncio.create_task(email_sos(s, emails))
     await audit(user, "sos.raised", "sos", s["id"])
     return {**s, "notified": len(staff), "emailed": len(emails)}
 
