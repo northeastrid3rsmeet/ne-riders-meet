@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, CalendarCog, ClipboardCheck, FileText, History, LayoutDashboard, LifeBuoy, ListChecks, Mail, Repeat, ScanLine, Users, UsersRound, Wallet } from "lucide-react";
+import { BarChart3, CalendarCog, ClipboardCheck, FileText, History, LayoutDashboard, LifeBuoy, ListChecks, Mail, KeyRound, Repeat, ScanLine, Users, UsersRound, Wallet } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Spinner } from "@/components/common";
@@ -11,7 +11,7 @@ export const useAdmin = () => useContext(Ctx);
 
 const ITEMS = [
   { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true, roles: ["registration_admin", "finance_admin", "auditor", "state_spoc", "club_moderator"] },
-  { to: "/admin/verification", label: "Verification queue", icon: ClipboardCheck, roles: ["registration_admin", "state_spoc", "club_moderator"] },
+  { to: "/admin/verification", label: "Verification queue", icon: ClipboardCheck, roles: ["registration_admin", "state_spoc", "club_moderator", "coordinator"] },
   { to: "/admin/registrations", label: "Registrations", icon: ListChecks, roles: ["registration_admin", "finance_admin", "auditor", "state_spoc", "club_moderator"] },
   { to: "/admin/payments", label: "Payments", icon: Wallet, roles: ["finance_admin", "registration_admin", "auditor"] },
   { to: "/admin/gate", label: "Gate scanner", icon: ScanLine, roles: ["gate_scanner", "registration_admin"] },
@@ -19,6 +19,7 @@ const ITEMS = [
   { to: "/admin/clubs", label: "Clubs & states", icon: UsersRound, roles: ["registration_admin", "club_moderator", "state_spoc"] },
   { to: "/admin/transfers", label: "Slot transfers", icon: Repeat, roles: ["registration_admin"] },
   { to: "/admin/emails", label: "Email outbox", icon: Mail, roles: ["registration_admin", "finance_admin"] },
+  { to: "/admin/club-logins", label: "NEAR club logins", icon: KeyRound, roles: [] },
   { to: "/admin/support", label: "Support & tickets", icon: LifeBuoy, roles: ["registration_admin", "club_moderator", "state_spoc"] },
   { to: "/admin/members", label: "Riders & roles", icon: Users, roles: ["registration_admin"] },
   { to: "/admin/content", label: "Site content & help", icon: FileText, roles: ["registration_admin"] },

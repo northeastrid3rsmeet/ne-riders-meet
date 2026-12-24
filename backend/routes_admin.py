@@ -16,14 +16,14 @@ P = {"_id": 0}
 REG_ADMIN = require("registration_admin")
 FIN_ADMIN = require("finance_admin")
 REPORTERS = require("registration_admin", "finance_admin", "auditor")
-REVIEWERS = require("registration_admin", "state_spoc", "club_moderator")
+REVIEWERS = require("registration_admin", "state_spoc", "club_moderator", "coordinator")
 READERS = require("registration_admin", "state_spoc", "club_moderator", "finance_admin", "auditor")
 
 
 def write_scope(user: dict) -> dict:
     if has_role(user, "registration_admin"):
         return {}
-    return scope_filter({**user, "roles": [r for r in user.get("roles", []) if r in ("club_moderator", "state_spoc")]})
+    return scope_filter({**user, "roles": [r for r in user.get("roles", []) if r in ("club_moderator", "state_spoc", "coordinator")]})
 
 
 def scope_filter(user: dict) -> dict:
@@ -32,6 +32,9 @@ def scope_filter(user: dict) -> dict:
     ors = []
     if "club_moderator" in user.get("roles", []) and user.get("club_scope"):
         ors.append({"club_id": {"$in": user["club_scope"]}})
+        ors.append({"category": "solo", "approver_club_id": {"$in": user["club_scope"]}})
+    if "coordinator" in user.get("roles", []) and user.get("country_scope"):
+        ors.append({"category": "international", "country": {"$in": user["country_scope"]}})
     if "state_spoc" in user.get("roles", []) and user.get("state_scope"):
         ors.append({"state_id": {"$in": user["state_scope"]}})
     if not ors:
@@ -309,7 +312,7 @@ async def admin_cancel(booking_id: str, body: dict, user=Depends(REG_ADMIN)):
 EVENT_FIELDS = ["code", "title", "edition_year", "tagline", "description", "venue", "map_url", "start_date", "end_date",
                 "status", "capacity", "hold_hours", "reg_prefix", "require_verification", "max_riders_per_booking",
                 "club_booking_max", "upi_id", "payee_name", "bank_name", "account_name", "account_number", "ifsc", "branch",
-                "upi_qr_path", "banner_path", "host_logo_path", "host_club", "payment_instructions", "rules_text", "refund_policy", "privacy_notice",
+                "upi_qr_path", "banner_path", "host_logo_path", "host_club", "host_club_id", "payment_instructions", "rules_text", "refund_policy", "privacy_notice",
                 "privacy_version", "pass_instructions", "show_bank_public"]
 
 
@@ -386,7 +389,7 @@ async def delete_package(pid: str, user=Depends(REG_ADMIN)):
     return {"ok": True}
 
 
-PHASE_FIELDS = ["name", "eligibility", "opens_at", "closes_at", "priority", "active", "description"]
+PHASE_FIELDS = ["name", "eligibility", "opens_at", "closes_at", "priority", "active", "description", "capacity"]
 
 
 @router.post("/events/{event_id}/phases")
@@ -568,9 +571,7 @@ class AccessIn(BaseModel):
     state_scope: list[str] = []
     status: str = "active"
     email: str | None = None
-
-
-@router.put("/users/{uid}/access")
+    country_scope: list[str] = []
 async def set_access(uid: str, body: AccessIn, user=Depends(require())):
     if any(r not in ROLES for r in body.roles):
         raise HTTPException(400, "Unknown role")
@@ -579,7 +580,7 @@ async def set_access(uid: str, body: AccessIn, user=Depends(require())):
         raise HTTPException(404, "User not found")
     if uid == user["id"] and "super_admin" not in body.roles:
         raise HTTPException(400, "You cannot remove your own super admin role")
-    upd = {"roles": body.roles, "club_scope": body.club_scope, "state_scope": body.state_scope,
+    upd = {"roles": body.roles, "club_scope": body.club_scope, "state_scope": body.state_scope, "country_scope": body.country_scope,
            "status": body.status if body.status in ("active", "disabled") else "active"}
     if body.email and body.email.lower() != target["email"]:
         if await db.users.find_one({"email": body.email.lower()}):
@@ -605,7 +606,7 @@ SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about
                    "contact_phone", "whatsapp", "facebook", "instagram", "youtube", "logo_url", "hero_image_url",
                    "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title",
                    "seo_title", "seo_description", "seo_keywords", "app_short_name", "email_from_name", "email_reply_to",
-                   "home_video_url", "home_video_path", "home_video_title"]
+                   "home_video_url", "home_video_path", "home_video_title", "email_order", "sbi_epay_enabled"]
 
 
 @router.get("/settings")

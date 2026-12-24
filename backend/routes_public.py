@@ -22,7 +22,7 @@ from notify_mail import registration_verified
 
 router = APIRouter(prefix="/api")
 CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-PUBLIC_PURPOSES = {"upi_qr", "event_banner", "club_logo", "site_asset"}
+PUBLIC_PURPOSES = {"upi_qr", "event_banner", "club_logo", "site_asset", "club_submission_logo"}
 MAX_BYTES = 8 * 1024 * 1024
 
 
@@ -155,7 +155,7 @@ async def health():
 # ---------- profile ----------
 PROFILE_FIELDS = ["name", "phone", "dob", "gender", "blood_group", "address", "city", "pincode", "state_id",
                   "club_id", "membership_ref", "emergency_contacts", "motorcycles", "tshirt_size", "attended_years",
-                  "photo_path", "bio", "consent_accepted"]
+                  "photo_path", "bio", "consent_accepted", "dl_number", "country"]
 
 
 class ProfileIn(BaseModel):
@@ -178,6 +178,8 @@ class ProfileIn(BaseModel):
     photo_path: str | None = None
     bio: str | None = None
     consent_accepted: bool | None = None
+    dl_number: str | None = Field(default=None, max_length=30)
+    country: str | None = Field(default=None, max_length=60)
 
 
 def clean_list(items, keys):
@@ -246,7 +248,7 @@ async def upload(file: UploadFile = File(...), purpose: str = Form("general"), u
     ext = file.filename.rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
     if ext not in MIME_TYPES:
         raise HTTPException(400, "Only JPG, PNG, WEBP, GIF or PDF files are allowed")
-    if purpose in PUBLIC_PURPOSES and not has_role(user, "registration_admin", "finance_admin"):
+    if purpose in PUBLIC_PURPOSES and purpose != "club_submission_logo" and not has_role(user, "registration_admin", "finance_admin"):
         raise HTTPException(403, "Not allowed")
     path = f"{APP_NAME}/{'public' if purpose in PUBLIC_PURPOSES else 'uploads'}/{user['id']}/{new_id()}.{ext}"
     try:
@@ -413,8 +415,6 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
         missing = profile_missing(rider)
         if missing:
             raise HTTPException(400, f"{rider['name']} ({code}) must complete their profile first: {', '.join(missing)}")
-        if rider.get("club_status") != "verified":
-            raise HTTPException(400, f"{rider['name']} ({code}) must be an approved member of a club first (send a join request from Clubs)")
         if await db.registrations.find_one({"event_id": event_id, "rider_id": rider["id"], "status": {"$in": ACTIVE_REG}}):
             raise HTTPException(400, f"{rider['name']} ({code}) is already registered for this event")
         if await db.bookings.find_one({"event_id": event_id, "status": "payment_review", "rider_ids": rider["id"]}):
@@ -425,7 +425,7 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
         if has_cap(pkg.get("capacity")) and pk_used.get(pkg["id"], 0) + 1 > int(pkg["capacity"]):
             raise HTTPException(400, f"{pkg['name']} is full")
         pk_used[pkg["id"]] = pk_used.get(pkg["id"], 0) + 1
-        rclub = await db.clubs.find_one({"id": rider.get("club_id")}, {"_id": 0}) if rider.get("club_id") else None
+        rclub = await db.clubs.find_one({"id": rider.get("club_id")}, {"_id": 0}) if rider.get("club_id") and rider.get("club_status") == "verified" else None
         if club and (rider.get("club_id") != club["id"] or rider.get("club_status") != "verified"):
             raise HTTPException(400, f"{rider['name']} is not a verified member of {club['name']}")
         if rclub and rclub["id"] in quotas:
@@ -451,7 +451,11 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     try:
         for rid, (rider, pkg, rclub, phase) in zip(reg_ids, prepared):
             auto_ok = (not need_verify) or (club is not None)
+            country = (rider.get("country") or "India").strip()
+            category = "club" if rclub else ("international" if country.lower() != "india" else "solo")
             await db.registrations.insert_one({
+                "category": category, "country": country,
+                "approver_club_id": ev.get("host_club_id") if category == "solo" else None,
                 "id": rid, "code": f"{prefix}-{await next_seq('regcode_' + prefix):06d}", "event_id": event_id,
                 "active_key": f"{event_id}:{rider['id']}",
                 "booking_id": booking_id, "rider_id": rider["id"], "rider_code": rider["rider_code"],

@@ -8,16 +8,14 @@ from core import db, NO_ID, new_id, now, now_iso, next_seq, audit
 
 ACTIVE_REG = ["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING", "CONFIRMED", "CHECKED_IN"]
 ATTENDED = ["CONFIRMED", "CHECKED_IN"]
-REQUIRED_PROFILE = {"name": "Full name", "phone": "Phone", "dob": "Date of birth", "blood_group": "Blood group",
-                    "state_id": "State"}
+REQUIRED_PROFILE = {"name": "Full name", "phone": "Phone", "photo_path": "Photo", "dl_number": "Driving licence number",
+                    "blood_group": "Blood group", "state_id": "State"}
 
 
 def profile_missing(u: dict) -> list[str]:
     missing = [label for key, label in REQUIRED_PROFILE.items() if not u.get(key)]
     if not u.get("emergency_contacts"):
-        missing.append("Emergency contact")
-    if not u.get("motorcycles"):
-        missing.append("Motorcycle")
+        missing.append("Emergency number")
     return missing
 
 

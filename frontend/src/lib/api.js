@@ -66,6 +66,7 @@ export const ROLE_LABELS = {
   finance_admin: "Finance Admin",
   state_spoc: "State SPOC",
   club_moderator: "Club Moderator",
+  coordinator: "Country/District Coordinator",
   gate_scanner: "Gate Scanner",
   auditor: "Auditor (read-only)",
 };

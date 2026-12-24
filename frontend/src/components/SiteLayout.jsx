@@ -74,6 +74,9 @@ function UserMenu({ user, signOut }) {
         {hasRole(user, "registration_admin", "club_moderator") && (
           <DropdownMenuItem onClick={() => nav("/sos-monitor")} data-testid="menu-sos-monitor"><Radar className="mr-2 h-4 w-4" />SOS Monitor</DropdownMenuItem>
         )}
+        {hasRole(user, "registration_admin", "club_moderator") && (
+          <DropdownMenuItem onClick={() => nav("/club-approvals")} data-testid="menu-club-approvals"><Users className="mr-2 h-4 w-4" />Club approvals</DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => { signOut(); nav("/"); }} data-testid="menu-logout"><LogOut className="mr-2 h-4 w-4" />Log out</DropdownMenuItem>
       </DropdownMenuContent>
@@ -85,37 +88,58 @@ export function TopNav() {
   const { user, signOut } = useAuth();
   return (
     <header className="sticky top-0 z-40 border-b bg-white/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
-        <Link to="/" className="flex items-center gap-2" data-testid="nav-logo"><Logo className="h-11" /></Link>
-        <nav className="hidden flex-1 items-center justify-center gap-1 lg:flex">
-          {links(user).map((l) => (
-            <NavLink key={l.to} to={l.to} end={l.end} className={navCls} data-testid={`nav-${l.label.toLowerCase().replace(/\s/g, "-")}`}>
-              <l.icon className="h-4 w-4 text-primary" />{l.label}
-            </NavLink>
-          ))}
-        </nav>
+      <div className="mx-auto flex h-14 max-w-3xl items-center gap-3 px-4">
+        <Link to="/" className="flex items-center gap-2" data-testid="nav-logo"><Logo className="h-10" /></Link>
         <div className="ml-auto flex items-center gap-2">
           {user ? <><Bell /><UserMenu user={user} signOut={signOut} /></> : (
             <>
               <Button asChild variant="ghost" size="sm" data-testid="nav-login"><Link to="/login">Log in</Link></Button>
-              <Button asChild size="sm" data-testid="nav-signup"><Link to="/signup">Create profile</Link></Button>
+              <Button asChild size="sm" data-testid="nav-signup"><Link to="/signup">Join</Link></Button>
             </>
           )}
           <Sheet>
-            <SheetTrigger className="rounded-md border p-2 lg:hidden" aria-label="Menu" data-testid="mobile-menu-trigger"><Menu className="h-5 w-5" /></SheetTrigger>
-            <SheetContent side="left" className="w-72">
+            <SheetTrigger className="rounded-xl border p-2" aria-label="Menu" data-testid="mobile-menu-trigger"><Menu className="h-5 w-5" /></SheetTrigger>
+            <SheetContent side="right" className="w-72">
               <div className="mb-6"><Logo className="h-14" /></div>
               <nav className="flex flex-col gap-1">
                 {links(user).map((l) => (
                   <NavLink key={l.to} to={l.to} end={l.end} className={navCls}><l.icon className="h-4 w-4 text-primary" />{l.label}</NavLink>
                 ))}
+                <NavLink to="/register-club" className={navCls} data-testid="menu-register-club"><Users className="h-4 w-4 text-primary" />Register your club</NavLink>
               </nav>
             </SheetContent>
           </Sheet>
         </div>
       </div>
-      <div className="tribal-thin" />
     </header>
+  );
+}
+
+const TABS = [
+  { to: "/", label: "Home", icon: Home, end: true },
+  { to: "/rides", label: "Rides", icon: Route },
+  { to: "/register", label: "NERM", icon: Bike, center: true },
+  { to: "/clubs", label: "Clubs", icon: Users },
+  { to: "/profile", label: "Profile", icon: User },
+];
+
+function BottomNav() {
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 backdrop-blur" data-testid="bottom-nav">
+      <div className="mx-auto grid h-16 max-w-3xl grid-cols-5 items-end pb-2">
+        {TABS.map((t) => t.center ? (
+          <NavLink key={t.to} to={t.to} className="flex flex-col items-center" data-testid="tab-nerm">
+            <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--mustard)] text-[var(--chocolate)] shadow-lg ring-4 ring-card"><t.icon className="h-6 w-6" /></span>
+            <span className="mt-0.5 text-[11px] font-semibold">{t.label}</span>
+          </NavLink>
+        ) : (
+          <NavLink key={t.to} to={t.to} end={t.end} data-testid={`tab-${t.label.toLowerCase()}`}
+            className={({ isActive }) => `flex flex-col items-center gap-0.5 text-[11px] font-medium transition-colors ${isActive ? "text-primary" : "text-muted-foreground"}`}>
+            <t.icon className="h-5 w-5" />{t.label}
+          </NavLink>
+        ))}
+      </div>
+    </nav>
   );
 }
 
@@ -123,10 +147,10 @@ export function Footer() {
   const { site } = useAuth();
   const s = site?.settings || {};
   return (
-    <footer className="mt-20">
+    <footer className="mt-10">
       <div className="tribal-band" />
       <div className="tribal-pattern text-[#f4e7d3]">
-        <div className="mx-auto grid max-w-7xl gap-8 px-6 py-12 md:grid-cols-3">
+        <div className="mx-auto grid max-w-3xl gap-8 px-6 py-10 sm:grid-cols-3">
           <div>
             <p className="font-display text-xl font-bold text-[var(--mustard)]">{s.site_name || "North East Riders Meet"}</p>
             <p className="mt-2 text-sm italic opacity-80">“{s.tagline || "When we meet, we Grow"}”</p>
@@ -159,12 +183,13 @@ export function Footer() {
 
 export default function SiteLayout() {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col bg-background pb-20">
       <TopNav />
       <MySos />
-      <main className="flex-1"><Outlet /></main>
+      <main className="mx-auto w-full max-w-3xl flex-1"><Outlet /></main>
       <SosFab />
       <Footer />
+      <BottomNav />
     </div>
   );
 }

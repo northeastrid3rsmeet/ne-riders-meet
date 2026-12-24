@@ -26,7 +26,7 @@ function MultiCheck({ items, value, onChange, testId }) {
 
 function Access({ u, reload }) {
   const { user } = useAuth();
-  const [f, setF] = useState({ roles: u.roles || [], club_scope: u.club_scope || [], state_scope: u.state_scope || [], status: u.status || "active", email: u.email });
+  const [f, setF] = useState({ roles: u.roles || [], club_scope: u.club_scope || [], state_scope: u.state_scope || [], country_scope: u.country_scope || [], status: u.status || "active", email: u.email });
   const [meta, setMeta] = useState({ clubs: [], states: [] });
   const [pw, setPw] = useState("");
   useEffect(() => { Promise.all([api.get("/admin/clubs/all"), api.get("/states")]).then(([c, s]) => setMeta({ clubs: c.data, states: s.data })); }, []);
@@ -48,6 +48,7 @@ function Access({ u, reload }) {
       </Field>
       <Field label="Clubs this user moderates (Club Moderator)"><MultiCheck items={meta.clubs} value={f.club_scope} onChange={(v) => setF({ ...f, club_scope: v })} testId="club-scope" /></Field>
       <Field label="States this user covers (State SPOC)"><MultiCheck items={meta.states} value={f.state_scope} onChange={(v) => setF({ ...f, state_scope: v })} testId="state-scope" /></Field>
+      <Field label="Countries this user coordinates (Country/District Coordinator, comma separated)"><Input value={(f.country_scope || []).join(", ")} onChange={(e) => setF({ ...f, country_scope: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} placeholder="Nepal, Bhutan" data-testid="country-scope" /></Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Login email"><Input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} data-testid="access-email" /></Field>
         <Field label="Account status"><SimpleSelect value={f.status} onChange={(v) => setF({ ...f, status: v || "active" })} placeholder="Active" className="w-full" options={[{ value: "active", label: "Active" }, { value: "disabled", label: "Disabled" }]} testId="access-status" /></Field>

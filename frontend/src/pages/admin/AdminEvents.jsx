@@ -124,6 +124,16 @@ function Editions() {
   );
 }
 
+function HostClubSelect({ value, onChange }) {
+  const [clubs, setClubs] = useState([]);
+  useEffect(() => { api.get("/clubs").then((r) => setClubs(r.data)).catch(() => {}); }, []);
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value, clubs.find((c) => c.id === e.target.value)?.name || "")} className="h-10 w-full rounded-md border bg-background px-3 text-sm" data-testid="event-host-club-id">
+      <option value="">No host club</option>{clubs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>
+  );
+}
+
 export default function AdminEvents() {
   const { eventId, setEventId, loadEvents } = useAdmin();
   const [ev, setEv] = useState(null);
@@ -158,6 +168,7 @@ export default function AdminEvents() {
             <ImageUpload label="Event banner" path={form.banner_path} purpose="event_banner" onUploaded={(p) => setForm({ ...form, banner_path: p })} testId="event-banner-upload" />
             <ImageUpload label="Host club logo (shown next to Register on the home page)" path={form.host_logo_path} purpose="club_logo" onUploaded={(p) => setForm({ ...form, host_logo_path: p })} testId="event-host-logo-upload" />
             <Field label="Host club name"><Input value={form.host_club || ""} onChange={(e) => setForm({ ...form, host_club: e.target.value })} data-testid="event-host-club" /></Field>
+            <Field label="Host club account (approves Solo riders with the super admin)"><HostClubSelect value={form.host_club_id || ""} onChange={(id, name) => setForm({ ...form, host_club_id: id, host_club: form.host_club || name })} /></Field>
           </TabsContent>
           <TabsContent value="payment" className="mt-0 space-y-4">
             <FormGrid spec={PAYMENT} value={form} onChange={setForm} />
@@ -175,7 +186,7 @@ export default function AdminEvents() {
             <p className="mb-3 text-sm text-muted-foreground">A rider can register when an active phase matching their affiliation is open. Leave dates empty for no limit.</p>
             <Rows items={ev.phases.map((p) => ({ ...p, opens_at: toLocal(p.opens_at), closes_at: toLocal(p.closes_at) }))} testId="phases" addLabel="Add phase"
               spec={[["name", "Name"], ["eligibility", "Who can register", "select", [{ value: "near_club", label: "NEAR club members" }, { value: "non_near_club", label: "Non-NEAR NE club members" }, { value: "open", label: "Everyone" }]],
-                ["priority", "Order", "number"], ["opens_at", "Opens", "datetime-local"], ["closes_at", "Closes", "datetime-local"], ["active", "Active", "switch"]]}
+                ["priority", "Order", "number"], ["capacity", "Slots in this phase", "number"], ["opens_at", "Opens", "datetime-local"], ["closes_at", "Closes", "datetime-local"], ["active", "Active", "switch"]]}
               onSave={wrap((r) => api.put(`/admin/phases/${r.id}`, { ...r, opens_at: r.opens_at ? new Date(r.opens_at).toISOString() : "", closes_at: r.closes_at ? new Date(r.closes_at).toISOString() : "" }))}
               onDelete={wrap((r) => api.delete(`/admin/phases/${r.id}`), "Deleted")}
               onAdd={wrap(() => api.post(`/admin/events/${eventId}/phases`, { name: "New phase", priority: ev.phases.length + 1 }))} />

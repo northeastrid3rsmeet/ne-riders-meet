@@ -3,6 +3,8 @@ import logging
 import os
 from contextlib import suppress
 
+import httpx
+
 from fastapi import FastAPI
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from starlette.middleware.cors import CORSMiddleware
@@ -11,7 +13,9 @@ from core import client, db, new_id, now_iso
 from routes_admin import router as admin_router
 from routes_community import router as community_router
 from routes_extras import router as extras_router
+from routes_nerm2 import router as nerm2_router
 from notify_mail import resume_queued
+from storage import APP_NAME, put_object
 from routes_public import router as public_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -58,6 +62,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     "transfers": [IndexModel([("registration_id", ASCENDING), ("status", ASCENDING)], name="reg_status"),
                   IndexModel([("registration_id", ASCENDING)], name="one_pending", unique=True,
                              partialFilterExpression={"status": "pending"})],
+    "login_otps": [IndexModel([("email", ASCENDING)], name="email", unique=True)],
     "password_resets": [IndexModel([("email", ASCENDING)], name="email", unique=True)],
     "email_log": [IndexModel([("kind", ASCENDING), ("ref", ASCENDING), ("user_id", ASCENDING)], name="once", unique=True),
                   IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_time")],
@@ -197,6 +202,7 @@ app = FastAPI()
 app.include_router(public_router)
 app.include_router(community_router)
 app.include_router(extras_router)
+app.include_router(nerm2_router)
 app.include_router(admin_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])
@@ -206,7 +212,36 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 async def startup():
     await seed()
     await ensure_indexes()
+    await migrate_logo()
+    app.state.files_task = asyncio.create_task(migrate_files())
     app.state.resume_task = asyncio.create_task(resume_queued())
+
+
+async def migrate_logo():
+    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "logo_url": 1}) or {}
+    url = s.get("logo_url") or ""
+    if not url.startswith("https://customer-assets"):
+        return
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.get(url)
+        r.raise_for_status()
+        path = f"{APP_NAME}/public/site/logo-{new_id()}.png"
+        await asyncio.to_thread(put_object, path, r.content, r.headers.get("content-type", "image/png"))
+        await db.files.insert_one({"id": new_id(), "owner_id": "system", "storage_path": path, "purpose": "site_logo", "public": True,
+                                   "original_filename": "logo.png", "content_type": r.headers.get("content-type", "image/png"),
+                                   "size": len(r.content), "is_deleted": False, "created_at": now_iso()})
+        await db.settings.update_one({"id": "site"}, {"$set": {"logo_url": f"/api/public-files/{path}"}})
+    except Exception as exc:
+        logger.warning("logo migration failed: %s", exc)
+
+
+async def migrate_files():
+    from storage import get_object
+    for f in await db.files.find({"is_deleted": False}, {"_id": 0, "storage_path": 1}).to_list(5000):
+        if not await db.file_blobs.find_one({"path": f["storage_path"]}, {"_id": 1}):
+            with suppress(Exception):
+                await asyncio.to_thread(get_object, f["storage_path"])
 
 
 @app.on_event("shutdown")

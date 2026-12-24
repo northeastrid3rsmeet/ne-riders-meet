@@ -1,3 +1,4 @@
+import { LiveSlots } from "@/components/LiveSlots";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -139,9 +140,10 @@ export default function Register() {
           </Select>
         )}
       </PageHeader>
+      <div className="mb-6"><LiveSlots eventId={ev.id} /></div>
       {user.club_status !== "verified" && (
         <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-club-warning">
-          {user.club_status === "pending" ? "Your club join request is waiting for moderator approval. You can register once it is approved." : <>Only approved club members can register. <Link to="/clubs" className="font-semibold underline">Find your club and send a join request</Link>.</>}
+          {user.club_status === "pending" ? "Your club join request is waiting for moderator approval. Until then you register as a Solo rider (approved by the NERM team and the host club)." : <>You'll register as a <b>Solo rider</b> (approved by the NERM super admin and the host club) or <b>International rider</b> (approved by your country coordinator, set your country in your profile). To use the <b>Club</b> category, <Link to="/clubs" className="font-semibold underline">join your club first</Link>.</>}
         </div>
       )}
       {user.profile_missing?.length > 0 && (

@@ -17,7 +17,7 @@ db = client[os.environ["DB_NAME"]]
 JWT_SECRET = os.environ["JWT_SECRET"]
 SUPER_ADMIN_EMAILS = [e.strip().lower() for e in os.environ.get("SUPER_ADMIN_EMAILS", "").split(",") if e.strip()]
 
-ROLES = ["super_admin", "registration_admin", "finance_admin", "state_spoc", "club_moderator", "gate_scanner", "auditor"]
+ROLES = ["super_admin", "registration_admin", "finance_admin", "state_spoc", "club_moderator", "coordinator", "gate_scanner", "auditor"]
 ADMINS = ("registration_admin",)
 NO_ID = {"_id": 0}
 

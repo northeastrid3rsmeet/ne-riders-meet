@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -64,7 +64,50 @@ export function ForgotPassword() {
   );
 }
 
+function ClubOtpLogin() {
+  const { signIn } = useAuth();
+  const nav = useNavigate();
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const request = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { const r = await api.post("/auth/otp/request", { email }); toast.success(r.data.message); setSent(true); } catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
+  };
+  const verify = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { const r = await api.post("/auth/otp/verify", { email, code }); signIn(r.data); toast.success(`Welcome, ${r.data.user.name}`); nav("/admin"); }
+    catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
+  };
+  return !sent ? (
+    <form onSubmit={request} className="space-y-4" data-testid="club-otp-form">
+      <Field label="Club login email (given by NERM)" id="ce"><Input id="ce" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required data-testid="club-otp-email" /></Field>
+      <Button type="submit" className="w-full" disabled={busy} data-testid="club-otp-send">{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send login code</Button>
+    </form>
+  ) : (
+    <form onSubmit={verify} className="space-y-4" data-testid="club-otp-verify-form">
+      <Field label={`6-digit code sent to ${email}`} id="cc"><Input id="cc" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required className="tnum text-center text-xl tracking-[0.5em]" data-testid="club-otp-code" /></Field>
+      <Button type="submit" className="w-full" disabled={busy || code.length !== 6} data-testid="club-otp-verify">Log in</Button>
+      <button type="button" onClick={() => setSent(false)} className="w-full text-sm text-primary">Use a different email</button>
+    </form>
+  );
+}
+
 export function Login() {
+  const [mode, setMode] = useState("rider");
+  return (
+    <AuthShell title={mode === "rider" ? "Rider login" : "NEAR club login"} sub={mode === "rider" ? "Use your NERM Rider ID or email" : "Club Admin / Moderator / President – login with a code"}>
+      <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1 text-sm font-medium">
+        {[["rider", "Rider"], ["club", "Club admin (OTP)"]].map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setMode(k)} className={`rounded-md py-2 ${mode === k ? "bg-card shadow" : "text-muted-foreground"}`} data-testid={`login-mode-${k}`}>{l}</button>))}
+      </div>
+      {mode === "rider" ? <RiderLogin /> : <ClubOtpLogin />}
+    </AuthShell>
+  );
+}
+
+function RiderLogin() {
   const { signIn } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
@@ -87,7 +130,7 @@ export function Login() {
     } finally { setBusy(false); }
   };
   return (
-    <AuthShell title="Rider login" sub="Use your NERM Rider ID or email">
+    <>
       <form onSubmit={submit} className="space-y-4" data-testid="login-form">
         <Field label="NERM Rider ID or email" id="ident">
           <Input id="ident" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })}
@@ -104,14 +147,17 @@ export function Login() {
         <p className="text-center text-sm text-muted-foreground">New rider? <Link to="/signup" className="font-medium text-primary hover:underline" data-testid="goto-signup">Create your profile</Link></p>
         <p className="text-center text-sm"><Link to="/forgot-password" className="font-medium text-primary hover:underline" data-testid="goto-forgot-password">Forgot your password?</Link></p>
       </form>
-    </AuthShell>
+    </>
   );
 }
 
 export function Signup() {
   const { signIn } = useAuth();
   const nav = useNavigate();
-  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "", dl_number: "", emergency: "", blood_group: "", state_id: "" });
+  const [photo, setPhoto] = useState(null);
+  const [states, setStates] = useState([]);
+  useEffect(() => { api.get("/states").then((r) => setStates(r.data)).catch(() => {}); }, []);
   const [cap, setCap] = useState({});
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -120,13 +166,17 @@ export function Signup() {
   const submit = async (e) => {
     e.preventDefault();
     if (form.password !== form.confirm) { toast.error("Passwords do not match"); return; }
+    if (!photo) { toast.error("Please add your photo"); return; }
     setBusy(true);
     try {
-      const { confirm, ...body } = form;
+      const { confirm, dl_number, emergency, blood_group, state_id, ...body } = form;
       const r = await api.post("/auth/register", { ...body, ...cap });
       signIn(r.data);
+      const fd = new FormData(); fd.append("file", photo); fd.append("purpose", "profile_photo");
+      const up = (await api.post("/upload", fd)).data;
+      await api.put("/me/profile", { photo_path: up.storage_path, dl_number, blood_group, state_id, emergency_contacts: [{ name: "Emergency contact", phone: emergency, relation: "" }] });
       toast.success(`Your NERM Rider ID is ${r.data.user.rider_code}`);
-      nav("/profile?edit=1");
+      window.location.assign("/profile");
     } catch (err) {
       toast.error(errMsg(err));
       setReload((x) => x + 1);
@@ -138,6 +188,15 @@ export function Signup() {
         <Field label="Full name" id="name"><Input id="name" value={form.name} onChange={set("name")} required data-testid="signup-name-input" /></Field>
         <Field label="Email" id="email"><Input id="email" type="email" value={form.email} onChange={set("email")} required data-testid="signup-email-input" /></Field>
         <Field label="Mobile number" id="phone"><Input id="phone" value={form.phone} onChange={set("phone")} required data-testid="signup-phone-input" /></Field>
+        <Field label="Your photo" id="photo" hint="A clear face photo – it appears on your rally pass"><Input id="photo" type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] || null)} required data-testid="signup-photo-input" /></Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Driving licence number" id="dl"><Input id="dl" value={form.dl_number} onChange={(e) => setForm({ ...form, dl_number: e.target.value.toUpperCase() })} required data-testid="signup-dl-input" /></Field>
+          <Field label="Emergency number" id="em"><Input id="em" value={form.emergency} onChange={set("emergency")} required data-testid="signup-emergency-input" /></Field>
+          <Field label="Blood group" id="bg"><select id="bg" value={form.blood_group} onChange={set("blood_group")} required className="h-10 w-full rounded-md border bg-background px-3 text-sm" data-testid="signup-blood-select">
+            <option value="">Select</option>{["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((b) => <option key={b}>{b}</option>)}</select></Field>
+          <Field label="State" id="st"><select id="st" value={form.state_id} onChange={set("state_id")} required className="h-10 w-full rounded-md border bg-background px-3 text-sm" data-testid="signup-state-select">
+            <option value="">Select</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Password" id="p1" hint="At least 8 characters"><Input id="p1" type="password" minLength={8} value={form.password} onChange={set("password")} required data-testid="signup-password-input" /></Field>
           <Field label="Confirm password" id="p2"><Input id="p2" type="password" value={form.confirm} onChange={set("confirm")} required data-testid="signup-confirm-input" /></Field>

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RotateCw } from "lucide-react";
-import { api, errMsg, fmtDate } from "@/lib/api";
+import { api, errMsg, fmtDate, hasRole } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { SendingSetup } from "@/pages/admin/AdminClubLogins";
 import { Empty, PageHeader, Spinner } from "@/components/common";
 import { Button } from "@/components/ui/button";
 
@@ -33,6 +35,7 @@ function Row({ e, reload }) {
 }
 
 export default function AdminEmails() {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [status, setStatus] = useState("");
   const [err, setErr] = useState("");
@@ -44,6 +47,7 @@ export default function AdminEmails() {
   return (
     <div>
       <PageHeader title="Email outbox" sub="Every confirmation email sent to riders from the NERM Gmail. Resend any that failed." />
+      {hasRole(user) && <SendingSetup />}
       <div className="mb-4 flex flex-wrap gap-2">
         {[["", "All"], ["failed", "Failed"], ["sent", "Sent"], ["queued", "Sending"], ["skipped_test_address", "Skipped"]].map(([k, l]) => (
           <button key={k} onClick={() => setStatus(k)} className={`rounded-md px-3 py-1.5 text-sm font-medium ${status === k ? "bg-accent text-accent-foreground" : "bg-secondary"}`} data-testid={`email-filter-${k || "all"}`}>

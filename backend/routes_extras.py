@@ -227,7 +227,7 @@ async def email_sos(s: dict, emails: list[str]):
         upd["email_via"] = "gmail"
         await db.sos.update_one({"id": s["id"]}, {"$addToSet": {"email_threads": ref.split(":")[2]}})
     elif ref:
-        upd["email_via"] = "backup"
+        upd["email_via"] = "app_password"
     await db.sos.update_one(cond, {"$set": upd})
     return status
 
@@ -379,8 +379,11 @@ async def app_icon(size: int):
     url = s.get("logo_url") or ""
     if (url, size) not in _icon_cache:
         try:
-            async with httpx.AsyncClient(timeout=15) as c:
-                data = (await c.get(url)).content
+            if url.startswith("/api/public-files/"):
+                data, _ = await run_in_threadpool(get_object, url[len("/api/public-files/"):])
+            else:
+                async with httpx.AsyncClient(timeout=15) as c:
+                    data = (await c.get(url)).content
             img = Image.open(io.BytesIO(data)).convert("RGBA")
             img.thumbnail((int(size * 0.86), int(size * 0.86)))
             canvas = Image.new("RGBA", (size, size), (255, 255, 255, 255))
@@ -602,7 +605,8 @@ async def share_page(request: Request):
     host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
     title = escape(s.get("seo_title") or s.get("site_name") or "North East Riders Meet")
     desc = escape(s.get("seo_description") or s.get("tagline") or "")
-    img = escape(s.get("logo_url") or "")
+    logo = s.get("logo_url") or ""
+    img = escape(f"https://{host}{logo}" if logo.startswith("/") else logo)
     url = f"https://{escape(host)}/"
     html = (f'<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>'
             f'<meta name="description" content="{desc}"><meta property="og:type" content="website">'

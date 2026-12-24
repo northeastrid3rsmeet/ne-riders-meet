@@ -35,9 +35,10 @@ export default function PassCard({ reg, rider }) {
       </div>
       <div className="grid grid-cols-2 gap-3 border-t bg-secondary/50 px-5 py-4 text-sm">
         <div className="col-span-2 flex items-center gap-3">
-          <Avatar path={rider?.photo_path} name={reg.rider_name} className="h-10 w-10 text-xs" />
-          <div><p className="font-semibold">{reg.rider_name}</p><p className="text-xs text-muted-foreground">{reg.rider_code}</p></div>
+          <Avatar path={rider?.photo_path} name={reg.rider_name} className="h-16 w-16 text-sm" />
+          <div><p className="font-semibold">{reg.rider_name}</p><p className="text-xs text-muted-foreground">NERM ID {reg.rider_code} · Reg {reg.code}</p></div>
         </div>
+        <div><p className="text-xs text-muted-foreground">Blood group</p><p className="font-semibold text-[#b91c1c]" data-testid="pass-blood-group">{rider?.blood_group || "—"}</p></div>
         <div><p className="text-xs text-muted-foreground">Category</p><p className="font-medium">{reg.package_name}</p></div>
         <div><p className="text-xs text-muted-foreground">Club</p><p className="font-medium">{reg.club_name || "Independent"}</p></div>
         <div><p className="text-xs text-muted-foreground">Dates</p><p className="font-medium">{ev.start_date ? `${fmtDate(ev.start_date)}` : "TBA"}</p></div>

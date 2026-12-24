@@ -31,7 +31,7 @@ async def deliver(log_id: str) -> dict:
         try:
             res = await send_email(to=[u["email"]], subject=log["subject"], html=_html(u["name"], log["heading"], log["lines"]))
             upd |= {"status": "sent" if res is not None else "skipped_test_address", "error": None, "sent_at": now_iso(),
-                    "via": "gmail" if (res or "").startswith("gmail:") else ("backup" if res else None)}
+                    "via": ("gmail" if res.startswith("gmail:") else "app_password") if res else None}
         except Exception as exc:
             logger.warning("%s email failed: %s", log["kind"], exc)
             upd |= {"status": "failed", "error": str(getattr(exc, "detail", "") or exc)[:200]}

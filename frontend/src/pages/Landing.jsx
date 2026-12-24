@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { QuickActions, ZoneCard } from "@/components/RiderTools";
 import { HomeVideo } from "@/components/HomeVideo";
+import { LiveSlots } from "@/components/LiveSlots";
 
 const STEPS = [
   { icon: IdCard, title: "Create your permanent profile", text: "One NERM Rider ID for life – your details, bikes, club and emergency contacts." },
@@ -65,6 +66,20 @@ export default function Landing() {
   return (
     <div>
       {s.announcement && <div className="bg-[var(--mustard)] px-4 py-2 text-center text-sm font-medium text-[var(--chocolate)]" data-testid="announcement">{s.announcement}</div>}
+      {ev && (
+        <section className="bg-[var(--chocolate)] px-4 pb-8 pt-6 text-center" data-testid="app-event-card">
+          <div className="mx-auto flex h-40 max-w-md items-center justify-center rounded-2xl bg-white p-4 shadow-lg">
+            <img src={ev.host_logo_path ? publicFile(ev.host_logo_path) : s.logo_url} alt={ev.title} className="max-h-full w-auto object-contain" data-testid="app-event-logo" />
+          </div>
+          <p className="mt-5 text-sm font-bold uppercase tracking-[0.25em] text-[var(--mustard)]">{ev.status === "open" ? "Registrations are open" : "Registrations opening soon"}</p>
+          <div className="mx-auto mt-4 flex max-w-xs flex-col gap-3">
+            <Button asChild size="lg" className="bg-[var(--mustard)] text-base font-bold text-[var(--chocolate)] hover:bg-[#f0b93a]" data-testid="app-register-now"><Link to="/register">Register Now</Link></Button>
+            <Button asChild size="lg" variant="outline" className="border-[var(--mustard)] bg-transparent text-[var(--mustard)] hover:bg-white/10 hover:text-[var(--mustard)]" data-testid="app-reg-details"><Link to="/help">Registration details</Link></Button>
+          </div>
+          <p className="mt-4 text-xs uppercase tracking-[0.2em] text-[#f4e7d3]/70">{ev.title}{ev.host_club ? ` · Hosted by ${ev.host_club}` : ""}</p>
+        </section>
+      )}
+      {ev && <div className="px-4 pt-6"><LiveSlots eventId={ev.id} /></div>}
       <section className="relative overflow-hidden">
         <img src={hero} alt="" className="absolute inset-0 h-full w-full object-cover" />
         <div className="absolute inset-0 bg-[#2b1a0e]/75" />

@@ -183,7 +183,7 @@ export function SosFab() {
   if (!user) return null;
   return (
     <>
-      <button onClick={() => setOpen(true)} className="fixed bottom-5 right-5 z-40 flex h-14 w-14 flex-col items-center justify-center rounded-full bg-[#b91c1c] text-[10px] font-bold text-white shadow-lg ring-4 ring-[#b91c1c]/25 transition-transform hover:scale-105" aria-label="SOS" data-testid="sos-fab">
+      <button onClick={() => setOpen(true)} className="fixed bottom-24 right-5 z-40 flex h-14 w-14 flex-col items-center justify-center rounded-full bg-[#b91c1c] text-[10px] font-bold text-white shadow-lg ring-4 ring-[#b91c1c]/25 transition-transform hover:scale-105" aria-label="SOS" data-testid="sos-fab">
         <AlertTriangle className="h-5 w-5" />SOS
       </button>
       <SosDialog open={open} setOpen={setOpen} />

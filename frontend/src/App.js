@@ -13,6 +13,7 @@ import { Help, HelpArticle } from "@/pages/Public";
 import { ClubDetail, Clubs } from "@/pages/ClubsPages";
 import AdminSupport, { AdminTransfers } from "@/pages/admin/AdminCommunity";
 import AdminEmails from "@/pages/admin/AdminEmails";
+import AdminClubLogins from "@/pages/admin/AdminClubLogins";
 import AdminLayout from "@/pages/admin/AdminLayout";
 import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminRegistrations from "@/pages/admin/AdminRegistrations";
@@ -23,6 +24,7 @@ import AdminMembers from "@/pages/admin/AdminMembers";
 import AdminContent, { AdminAudit, AdminReports } from "@/pages/admin/AdminContent";
 import GateScanner from "@/pages/admin/GateScanner";
 import Rides from "@/pages/Rides";
+import { ClubApprovals, RegisterClub } from "@/pages/ClubRegistration";
 import SosMonitor from "@/pages/SosMonitor";
 
 function Private({ children, staff = false }) {
@@ -60,6 +62,8 @@ export default function App() {
             <Route path="/bookings" element={<Private><Bookings /></Private>} />
             <Route path="/bookings/:id" element={<Private><BookingDetail /></Private>} />
             <Route path="/rides" element={<Private><Rides /></Private>} />
+            <Route path="/register-club" element={<Private><RegisterClub /></Private>} />
+            <Route path="/club-approvals" element={<Private><ClubApprovals /></Private>} />
             <Route path="/sos-monitor" element={<Private staff><SosMonitor /></Private>} />
             <Route path="/gate" element={<Private staff><div className="px-4 py-6"><GateScanner /></div></Private>} />
             <Route path="/admin" element={<Private staff><AdminLayout /></Private>}>
@@ -74,6 +78,7 @@ export default function App() {
               <Route path="content" element={<AdminContent />} />
               <Route path="transfers" element={<AdminTransfers />} />
               <Route path="emails" element={<AdminEmails />} />
+              <Route path="club-logins" element={<AdminClubLogins />} />
               <Route path="support" element={<AdminSupport />} />
               <Route path="reports" element={<AdminReports />} />
               <Route path="audit" element={<AdminAudit />} />
