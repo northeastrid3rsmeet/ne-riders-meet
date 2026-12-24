@@ -13,7 +13,7 @@ from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
 from core import (NO_ID, SUPER_ADMIN_EMAILS, audit, current_user, db, has_role, hash_pw, is_staff, make_token, mod_clubs,
-                  new_id, next_seq, now, now_iso, public_user, user_from_auth, verify_pw)
+                  new_id, new_rider_code, next_seq, now, now_iso, public_user, refresh_rider_code, rider_query, user_from_auth, verify_pw)
 from logic import (ACTIVE_REG, ATTENDED, eligible_phase, event_or_404, expire_overdue, has_cap, profile_missing, push_history,
                    rand_code, recalc_amount, refresh_booking, usage)
 from pymongo.errors import DuplicateKeyError
@@ -91,6 +91,9 @@ class RegisterIn(BaseModel):
     state_id: str | None = None
     emergency: str = Field(default="", max_length=20)
     country: str = Field(default="India", max_length=60)
+    country_code: str = Field(default="IN", pattern=r"^[A-Za-z]{2}$")
+    district_code: str = Field(default="00", pattern=r"^\d{2}$")
+    district: str = Field(default="", max_length=60)
 
 
 class LoginIn(BaseModel):
@@ -122,8 +125,11 @@ async def register(body: RegisterIn):
         raise HTTPException(400, "Selected club is not available")
     state = await db.states.find_one({"id": body.state_id}, {"_id": 0, "id": 1}) if body.state_id else None
     await check_code("signup", email, body.email_code)
-    code = f"NERM-{await next_seq('rider'):06d}"
-    user = {"id": new_id(), "rider_code": code, "email": email, "name": body.name.strip(), "phone": body.phone.strip(),
+    cc = body.country_code.upper()
+    region = {"country_code": cc, "state_id": state["id"] if state else None, "district_code": body.district_code if cc == "IN" else "00"}
+    code = await new_rider_code(region)
+    user = {"id": new_id(), "rider_code": code, "email": email, "name": body.name.strip(), "phone": body.phone.strip(), **region,
+            "district": body.district.strip() if cc == "IN" else "",
             "password_hash": hash_pw(body.password), "roles": ["super_admin"] if email in SUPER_ADMIN_EMAILS else [],
             "state_scope": [], "club_scope": [], "status": "active", "email_verified": True,
             "club_status": "pending" if club else "none", "club_id": club["id"] if club else None,
@@ -140,7 +146,7 @@ async def register(body: RegisterIn):
 async def login(body: LoginIn):
     await check_captcha(body.captcha_id, body.captcha_answer)
     ident = body.identifier.strip()
-    q = {"rider_code": ident.upper()} if ident.upper().startswith("NERM-") else {"email": ident.lower()}
+    q = rider_query(ident) if ident.upper().startswith("NERM-") else {"email": ident.lower()}
     user = await db.users.find_one(q, {"_id": 0})
     if not user or not verify_pw(body.password, user["password_hash"]):
         raise HTTPException(401, "Incorrect Rider ID / email or password")
@@ -185,7 +191,7 @@ async def health():
 # ---------- profile ----------
 PROFILE_FIELDS = ["name", "phone", "dob", "gender", "blood_group", "address", "city", "pincode", "state_id",
                   "club_id", "membership_ref", "emergency_contacts", "motorcycles", "tshirt_size", "attended_years",
-                  "photo_path", "bio", "consent_accepted", "dl_number", "country"]
+                  "photo_path", "bio", "consent_accepted", "dl_number", "country", "country_code", "district_code", "district"]
 
 
 class ProfileIn(BaseModel):
@@ -210,6 +216,9 @@ class ProfileIn(BaseModel):
     consent_accepted: bool | None = None
     dl_number: str | None = Field(default=None, max_length=30)
     country: str | None = Field(default=None, max_length=60)
+    country_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+    district_code: str | None = Field(default=None, pattern=r"^\d{2}$")
+    district: str | None = Field(default=None, max_length=60)
 
 
 def clean_list(items, keys):
@@ -235,8 +244,12 @@ async def apply_profile(target: dict, body: ProfileIn, actor: dict):
         data["club_status"] = "pending" if data["club_id"] else "none"
     if data.get("consent_accepted") and not target.get("consent_at"):
         data["consent_at"] = now_iso()
+    if data.get("country_code"):
+        data["country_code"] = data["country_code"].upper()
     data["updated_at"] = now_iso()
     await db.users.update_one({"id": target["id"]}, {"$set": data})
+    if {"country_code", "state_id", "district_code"} & data.keys():
+        await refresh_rider_code(await db.users.find_one({"id": target["id"]}, {"_id": 0}))
     await audit(actor, "profile.updated", "user", target["id"], after={k: v for k, v in data.items()
                                                                        if k not in ("emergency_contacts",)})
     return await db.users.find_one({"id": target["id"]}, {"_id": 0})
@@ -250,7 +263,7 @@ async def update_profile(body: ProfileIn, user=Depends(current_user)):
 
 @router.get("/riders/lookup")
 async def rider_lookup(code: str, user=Depends(current_user)):
-    r = await db.users.find_one({"rider_code": code.strip().upper()}, {"_id": 0})
+    r = await db.users.find_one(rider_query(code), {"_id": 0})
     if not r:
         raise HTTPException(404, "No rider found with this Rider ID")
     club = await db.clubs.find_one({"id": r.get("club_id")}, {"_id": 0}) if r.get("club_id") else None
@@ -360,7 +373,7 @@ async def get_event(event_id: str):
 
 @router.get("/states")
 async def states():
-    return await db.states.find({}, {"_id": 0}).sort("name", 1).to_list(100)
+    return await db.states.find({}, {"_id": 0}).sort([("north_east", -1), ("name", 1)]).to_list(100)
 
 
 @router.get("/clubs")
@@ -422,7 +435,7 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     codes = [i.rider_code.strip().upper() for i in body.items]
     if len(set(codes)) != len(codes):
         raise HTTPException(400, "The same rider is listed twice")
-    if body.booking_type == "self" and codes != [user["rider_code"]]:
+    if body.booking_type == "self" and len(codes) != 1:
         raise HTTPException(400, "A 'For myself' booking must contain only you")
     club = None
     if body.booking_type == "club":
@@ -441,9 +454,13 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
         raise HTTPException(400, "Not enough seats left for this event")
     prepared = []
     for item, code in zip(body.items, codes):
-        rider = await db.users.find_one({"rider_code": code}, {"_id": 0})
+        rider = await db.users.find_one(rider_query(code), {"_id": 0})
         if not rider:
             raise HTTPException(400, f"Rider ID {code} not found")
+        if body.booking_type == "self" and rider["id"] != user["id"]:
+            raise HTTPException(400, "A 'For myself' booking must contain only you")
+        if any(p[0]["id"] == rider["id"] for p in prepared):
+            raise HTTPException(400, "The same rider is listed twice")
         missing = profile_missing(rider)
         if missing:
             raise HTTPException(400, f"{rider['name']} ({code}) must complete their profile first: {', '.join(missing)}")

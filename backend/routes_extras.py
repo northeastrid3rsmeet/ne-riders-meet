@@ -14,7 +14,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from core import audit, current_user, db, has_role, hash_pw, new_id, now, now_iso, require, user_from_auth, verify_pw
+from core import audit, current_user, db, has_role, hash_pw, new_id, now, now_iso, require, rider_query, user_from_auth, verify_pw
 from emailer import EMAIL_FROM_NAME, _is_test, send_email
 from gmail_sender import bounced_recipients
 from notify_mail import deliver
@@ -92,6 +92,9 @@ class RideIn(BaseModel):
     distance_km: float | None = None
     max_riders: int | None = Field(default=None, ge=1, le=2000)
     description: str = Field(default="", max_length=3000)
+    route: str = Field(default="", max_length=3000)
+    rules: str = Field(default="", max_length=3000)
+    map_url: str = Field(default="", max_length=500, pattern=r"^($|https?://)")
     public: bool = True
 
 
@@ -123,7 +126,7 @@ async def list_rides(when: str = "upcoming", authorization: str | None = Header(
     vis = [{"public": {"$ne": False}}]
     if user:
         vis += [{"club_id": user.get("club_id")}] if user.get("club_status") == "verified" else []
-        vis += [{"club_id": {"$in": user.get("club_scope") or []}}]
+        vis += [{"club_id": {"$in": user.get("club_scope") or []}}] if "club_moderator" in (user.get("roles") or []) else []
         if has_role(user, "registration_admin"):
             vis = [{}]
     rides = await db.rides.find(m | {"$or": vis}, P).sort("ride_date", -1 if when == "past" else 1).to_list(300)
@@ -135,6 +138,25 @@ async def list_rides(when: str = "upcoming", authorization: str | None = Header(
         out.append(ride_view(r, user) | {"zone": states.get(c.get("state_id")) or "Other zones", "state_id": c.get("state_id"),
                                          "club_logo": c.get("logo_path") or r.get("club_logo")})
     return out
+
+
+@router.get("/rides/{rid}")
+async def ride_detail(rid: str, authorization: str | None = Header(None)):
+    try:
+        user = await user_from_auth(authorization) if authorization else None
+    except HTTPException:
+        user = None
+    r = await db.rides.find_one({"id": rid}, P)
+    member = bool(user) and user.get("club_id") == (r or {}).get("club_id") and user.get("club_status") == "verified"
+    if not r or (r.get("public") is False and not (member or can_manage_club(user, r["club_id"]))):
+        raise HTTPException(404, "Ride not found")
+    c = await db.clubs.find_one({"id": r["club_id"]}, {"_id": 0, "state_id": 1, "logo_path": 1}) or {}
+    st = await db.states.find_one({"id": c.get("state_id")}, {"_id": 0, "name": 1}) if c.get("state_id") else None
+    v = ride_view(r, user) | {"zone": st["name"] if st else "Other zones", "club_logo": c.get("logo_path") or r.get("club_logo")}
+    if v["participants"]:
+        photos = {u["id"]: u.get("photo_path") for u in await db.users.find({"id": {"$in": [p["id"] for p in v["participants"]]}}, {"_id": 0, "id": 1, "photo_path": 1}).to_list(2000)}
+        v["participants"] = [p | {"photo_path": photos.get(p["id"])} for p in v["participants"]]
+    return v
 
 
 @router.post("/rides")
@@ -421,7 +443,7 @@ async def app_icon(size: int):
 
 @router.get("/rider-lookup/{code}")
 async def rider_lookup(code: str, user=Depends(current_user)):
-    t = await db.users.find_one({"rider_code": code.strip().upper()}, {"_id": 0, "id": 1, "name": 1, "rider_code": 1, "club_id": 1, "club_status": 1})
+    t = await db.users.find_one(rider_query(code), {"_id": 0, "id": 1, "name": 1, "rider_code": 1, "club_id": 1, "club_status": 1})
     if not t:
         raise HTTPException(404, "No rider with this Rider ID")
     club = await db.clubs.find_one({"id": t.get("club_id")}, {"_id": 0, "name": 1}) if t.get("club_status") == "verified" else None

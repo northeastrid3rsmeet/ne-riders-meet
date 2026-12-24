@@ -24,6 +24,7 @@ import AdminMembers from "@/pages/admin/AdminMembers";
 import AdminContent, { AdminAudit, AdminReports } from "@/pages/admin/AdminContent";
 import GateScanner from "@/pages/admin/GateScanner";
 import Rides from "@/pages/Rides";
+import RideDetail from "@/pages/RideDetail";
 import { ClubApprovals, RegisterClub } from "@/pages/ClubRegistration";
 import SosMonitor from "@/pages/SosMonitor";
 
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="/bookings" element={<Private><Bookings /></Private>} />
             <Route path="/bookings/:id" element={<Private><BookingDetail /></Private>} />
             <Route path="/rides" element={<Rides />} />
+            <Route path="/rides/:id" element={<RideDetail />} />
             <Route path="/register-club" element={<RegisterClub />} />
             <Route path="/club-approvals" element={<Private><ClubApprovals /></Private>} />
             <Route path="/sos-monitor" element={<Private staff><SosMonitor /></Private>} />

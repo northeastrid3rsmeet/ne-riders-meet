@@ -3,6 +3,7 @@ import { Plus, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { Field, StatusPill } from "@/components/common";
+import { idPreview, RegionFields } from "@/components/RegionFields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -69,6 +70,7 @@ export default function ProfileEditor({ profile, onSave, showConsent = true, adm
         address: f.address || "", city: f.city || "", pincode: f.pincode || "", state_id: f.state_id || "",
         club_id: f.club_id || "", membership_ref: f.membership_ref || "", tshirt_size: f.tshirt_size || "", bio: f.bio || "",
         emergency_contacts: f.emergency_contacts || [], motorcycles: f.motorcycles || [], dl_number: f.dl_number || "", country: f.country || "India",
+        country_code: f.country_code || "IN", ...(f.district_code ? { district_code: f.district_code } : {}), district: f.district || "",
         ...(showConsent ? { consent_accepted: !!f.consent_accepted } : {}),
       });
       toast.success("Profile saved");
@@ -85,11 +87,10 @@ export default function ProfileEditor({ profile, onSave, showConsent = true, adm
         <Field label="Blood group"><Pick value={f.blood_group} onChange={set("blood_group")} placeholder="Select" testId="pf-blood"
           options={BLOOD.map((v) => ({ value: v, label: v }))} /></Field>
         <Field label="Driving licence number"><Input value={f.dl_number || ""} onChange={(e) => setF({ ...f, dl_number: e.target.value.toUpperCase() })} data-testid="pf-dl" /></Field>
-        <Field label="Country (International riders: your coordinator approves you)"><Input value={f.country || "India"} onChange={set("country")} data-testid="pf-country" /></Field>
         <Field label="T-shirt size"><Pick value={f.tshirt_size} onChange={set("tshirt_size")} placeholder="Select" testId="pf-tshirt"
           options={TSHIRT.map((v) => ({ value: v, label: v }))} /></Field>
-        <Field label="State"><Pick value={f.state_id} onChange={set("state_id")} placeholder="Select state" testId="pf-state"
-          options={states.map((s) => ({ value: s.id, label: s.name }))} /></Field>
+        <RegionFields f={f} setF={setF} states={states} prefix="pf" />
+        <p className="self-end pb-2 text-xs text-muted-foreground" data-testid="pf-id-preview">Your NERM ID follows this: <b>{idPreview(f, states).replace("XXXXX", (f.rider_code || "").split("-")[3] || "XXXXX")}</b></p>
         <Field label="City / town"><Input value={f.city || ""} onChange={set("city")} data-testid="pf-city" /></Field>
         <Field label="PIN code"><Input value={f.pincode || ""} onChange={set("pincode")} data-testid="pf-pincode" /></Field>
       </div>

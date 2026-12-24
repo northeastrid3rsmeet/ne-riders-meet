@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Printer } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, publicFile } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Spinner, StatusPill } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -17,17 +17,18 @@ export default function DigitalId() {
   }, [user]);
   if (!user) return <Spinner />;
   const ec = user.emergency_contacts?.[0];
-  const bike = user.motorcycles?.[0];
+  const place = [user.district, meta.state?.code !== "OT" ? meta.state?.name : null].filter(Boolean).join(", ") || user.country || "—";
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
       <div className="overflow-hidden rounded-2xl border-2 border-[var(--chocolate)] bg-white shadow-lg" data-testid="digital-id-card">
         <div className="tribal-band" />
         <div className="tribal-pattern flex items-center gap-3 px-5 py-4">
           <div className="rounded-md bg-white p-1"><img src={site.settings?.logo_url} alt="" className="h-12 w-auto" /></div>
-          <div className="text-[#f4e7d3]">
+          <div className="flex-1 text-[#f4e7d3]">
             <p className="font-display text-lg font-bold text-[var(--mustard)]">NERM Rider ID</p>
             <p className="text-xs opacity-80">Permanent rider identity</p>
           </div>
+          {meta.club?.logo_path && user.club_status === "verified" && <div className="rounded-full bg-white p-1" data-testid="id-club-logo"><img src={publicFile(meta.club.logo_path)} alt={meta.club.name} className="h-14 w-14 rounded-full object-contain" /></div>}
         </div>
         <div className="grid gap-5 p-5 sm:grid-cols-[auto_1fr]">
           <Avatar path={user.photo_path} name={user.name} className="h-28 w-28 rounded-xl text-3xl" />
@@ -38,12 +39,15 @@ export default function DigitalId() {
             {user.club_id && <StatusPill status={user.club_status} />}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-4 border-t px-5 py-4 text-sm sm:grid-cols-3">
-          <div><p className="text-xs text-muted-foreground">Blood group</p><p className="font-semibold text-[#991b1b]">{user.blood_group || "—"}</p></div>
-          <div><p className="text-xs text-muted-foreground">State</p><p className="font-medium">{meta.state?.name || "—"}</p></div>
-          <div><p className="text-xs text-muted-foreground">Motorcycle</p><p className="font-medium">{bike ? `${bike.make} ${bike.model}` : "—"}</p></div>
-          <div className="col-span-2"><p className="text-xs text-muted-foreground">Emergency contact</p><p className="font-medium">{ec ? `${ec.name} (${ec.relation}) · ${ec.phone}` : "—"}</p></div>
-          <div className="row-span-2 flex justify-end sm:col-start-3 sm:row-start-1"><QRCodeSVG value={user.rider_code} size={84} fgColor="#2b1a0e" /></div>
+        <div className="grid grid-cols-2 gap-4 border-t px-5 py-4 text-sm">
+          <div><p className="text-xs text-muted-foreground">Blood group</p><p className="font-semibold text-[#991b1b]" data-testid="id-blood">{user.blood_group || "—"}</p></div>
+          <div><p className="text-xs text-muted-foreground">Driving licence no.</p><p className="tnum font-medium" data-testid="id-dl">{user.dl_number || "—"}</p></div>
+          <div><p className="text-xs text-muted-foreground">District / state</p><p className="font-medium">{place}</p></div>
+          <div><p className="text-xs text-muted-foreground">Emergency contact</p><p className="font-medium">{ec ? `${ec.name}${ec.relation ? ` (${ec.relation})` : ""} · ${ec.phone}` : "—"}</p></div>
+        </div>
+        <div className="flex flex-col items-center border-t px-5 py-5" data-testid="id-qr">
+          <QRCodeSVG value={user.rider_code} size={120} fgColor="#1c1012" />
+          <p className="tnum mt-2 text-xs tracking-widest text-muted-foreground">{user.rider_code}</p>
         </div>
         <div className="tribal-thin" />
       </div>

@@ -1,6 +1,6 @@
 import { LiveSlots } from "@/components/LiveSlots";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2, Plus, Search, Trash2, User, Users, UsersRound } from "lucide-react";
 import { api, errMsg, hasRole, inr } from "@/lib/api";
@@ -90,7 +90,8 @@ export default function Register() {
   const nav = useNavigate();
   const [events, setEvents] = useState(null);
   const [ev, setEv] = useState(null);
-  const [mode, setMode] = useState("self");
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState(params.get("type") === "club" && (hasRole(user, "registration_admin") || user.roles?.includes("club_moderator")) ? "club" : "self");
   const [riders, setRiders] = useState([]);
   const [clubId, setClubId] = useState("");
   const [agree, setAgree] = useState({ rules: false, privacy: false });

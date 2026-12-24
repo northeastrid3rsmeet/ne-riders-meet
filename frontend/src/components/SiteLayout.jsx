@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Bell as BellIcon, Bike, CalendarDays, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, Radar, Route, ScanLine, Ticket, User, Users } from "lucide-react";
 import { MySos, SosFab } from "@/components/RiderTools";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Logo } from "@/components/common";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetClose, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -103,9 +103,9 @@ export function TopNav() {
               <div className="mb-6"><Logo className="h-14" /></div>
               <nav className="flex flex-col gap-1">
                 {links(user).map((l) => (
-                  <NavLink key={l.to} to={l.to} end={l.end} className={navCls}><l.icon className="h-4 w-4 text-primary" />{l.label}</NavLink>
+                  <SheetClose asChild key={l.to}><NavLink to={l.to} end={l.end} className={navCls}><l.icon className="h-4 w-4 text-primary" />{l.label}</NavLink></SheetClose>
                 ))}
-                <NavLink to="/register-club" className={navCls} data-testid="menu-register-club"><Users className="h-4 w-4 text-primary" />Register your club</NavLink>
+                <SheetClose asChild><NavLink to="/register-club" className={navCls} data-testid="menu-register-club"><Users className="h-4 w-4 text-primary" />Register your club</NavLink></SheetClose>
               </nav>
             </SheetContent>
           </Sheet>
@@ -182,11 +182,12 @@ export function Footer() {
 }
 
 export default function SiteLayout() {
+  const { pathname } = useLocation();
   return (
     <div className="flex min-h-screen flex-col bg-background pb-20">
       <TopNav />
       <MySos />
-      <main className="mx-auto w-full max-w-3xl flex-1"><Outlet /></main>
+      <main className={`mx-auto w-full flex-1 ${pathname.startsWith("/admin") ? "max-w-7xl" : "max-w-3xl"}`}><Outlet /></main>
       <SosFab />
       <Footer />
       <BottomNav />

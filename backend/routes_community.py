@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
-from core import audit, current_user, db, has_role, new_id, next_seq, now, now_iso, require
+from core import audit, current_user, db, has_role, new_id, next_seq, now, now_iso, require, rider_query
 from logic import ACTIVE_REG, profile_missing
 
 router = APIRouter(prefix="/api")
@@ -200,7 +200,7 @@ class TransferIn(BaseModel):
 
 
 async def check_target(code: str, event_id: str) -> dict:
-    t = await db.users.find_one({"rider_code": code.strip().upper()}, P)
+    t = await db.users.find_one(rider_query(code), P)
     if not t:
         raise HTTPException(400, "No rider with this Rider ID")
     if profile_missing(t):

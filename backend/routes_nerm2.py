@@ -8,7 +8,7 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import audit, current_user, db, has_role, hash_pw, make_token, mod_clubs, new_id, next_seq, now, now_iso, public_user, require, verify_pw
+from core import audit, current_user, db, has_role, hash_pw, make_token, mod_clubs, new_id, new_rider_code, now, now_iso, public_user, require, verify_pw
 from emailer import EMAIL_FROM_NAME, gmail_configured, send_email, smtp_configured
 from logic import ACTIVE_REG, has_cap
 from email_codes import check_code, send_code
@@ -91,7 +91,7 @@ async def ensure_club_login(club: dict, email: str, name: str, phone: str = ""):
         await db.users.update_one({"id": u["id"]}, {"$set": {"otp_login": True, "status": "active", "club_id": club["id"], "club_status": "verified"},
                                                      "$addToSet": {"roles": "club_moderator", "club_scope": club["id"]}})
         return
-    u = {"id": new_id(), "rider_code": f"NERM-{await next_seq('rider'):06d}", "name": name, "email": email, "phone": phone,
+    u = {"id": new_id(), "rider_code": await new_rider_code({"state_id": club.get("state_id")}), "name": name, "email": email, "phone": phone, "state_id": club.get("state_id"),
          "password_hash": hash_pw(secrets.token_urlsafe(24)), "roles": ["club_moderator"], "club_scope": [club["id"]], "state_scope": [],
          "status": "active", "club_status": "verified", "club_id": club["id"], "otp_login": True, "token_version": 0, "created_at": now_iso()}
     await db.users.insert_one(u.copy())
@@ -229,6 +229,40 @@ async def decide_club(cid: str, body: ClubDecision, user=Depends(current_user)):
                                            "text": f"Your club {c['name']} was {'approved' if new == 'active' else 'declined'}{': ' + body.remarks if body.remarks else ''}"})
     await audit(user, f"club.{new}", "club", cid, reason=body.remarks)
     return {"ok": True, "status": new}
+
+
+# ---------- admin to-do cards ----------
+@router.get("/admin/todos")
+async def admin_todos(event_id: str | None = None, user=Depends(current_user)):
+    from routes_admin import scope_filter
+    from routes_community import ticket_scope
+    roles = set(user.get("roles") or [])
+    if not roles:
+        raise HTTPException(403, "Not an admin")
+    reg_admin = has_role(user, "registration_admin")
+    out = {}
+    if event_id and (reg_admin or roles & {"club_moderator", "state_spoc", "coordinator"}):
+        try:
+            out["verification"] = await db.registrations.count_documents({"event_id": event_id, "status": {"$in": ["PENDING_VERIFICATION", "NEEDS_INFORMATION"]}} | scope_filter(user))
+        except HTTPException:
+            out["verification"] = 0
+    if event_id and has_role(user, "finance_admin", "registration_admin"):
+        out["payments"] = await db.bookings.count_documents({"event_id": event_id, "status": "payment_review"})
+    clubs = None if reg_admin else mod_clubs(user)
+    if reg_admin or clubs:
+        out["join_requests"] = await db.users.count_documents({"club_status": "pending"} | ({} if reg_admin else {"club_id": {"$in": clubs}}))
+    if await near_reviewer(user):
+        out["club_approvals"] = await db.clubs.count_documents({"status": "pending"})
+    try:
+        out["tickets"] = await db.tickets.count_documents({"status": {"$in": ["open", "in_progress"]}} | ticket_scope(user))
+    except HTTPException:
+        pass
+    if reg_admin:
+        out["transfers"] = await db.transfers.count_documents({"status": "pending"})
+    if reg_admin or clubs:
+        sos = {"status": {"$in": ["open", "acknowledged"]}}
+        out["sos"] = await db.sos.count_documents(sos if reg_admin else sos | {"club_id": {"$in": clubs}})
+    return out
 
 
 # ---------- live slot board ----------

@@ -1,4 +1,5 @@
 import os
+import secrets
 import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -126,3 +127,47 @@ async def audit(actor: dict | None, action: str, entity_type: str, entity_id: st
 
 def paging(page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=200)):
     return {"skip": (page - 1) * size, "limit": size, "page": page, "size": size}
+
+
+# ---------- rider IDs: NERM-<state/country>-<district>-<5 random> ----------
+CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def rider_query(code: str) -> dict:
+    c = (code or "").strip().upper()
+    return {"$or": [{"rider_code": c}, {"legacy_codes": c}]}
+
+
+async def rider_prefix(u: dict) -> str:
+    cc = (u.get("country_code") or "").upper()
+    if cc and cc != "IN":
+        return f"NERM-{cc}-00"
+    st = await db.states.find_one({"id": u.get("state_id")}, {"_id": 0, "code": 1}) if u.get("state_id") else None
+    region = st["code"] if st and st.get("code") not in (None, "", "OT") else "XX"
+    dist = u.get("district_code") if str(u.get("district_code") or "").isdigit() and len(str(u.get("district_code"))) == 2 else "00"
+    return f"NERM-{region}-{dist}"
+
+
+async def new_rider_code(u: dict, suffix: str | None = None) -> str:
+    prefix = await rider_prefix(u)
+    for _ in range(30):
+        sfx = suffix or "".join(secrets.choice(CODE_CHARS) for _ in range(5))
+        code = f"{prefix}-{sfx}"
+        if not await db.users.find_one({"$or": [{"rider_code": code}, {"legacy_codes": code}], "id": {"$ne": u.get("id")}}, {"_id": 1}):
+            return code
+        suffix = None
+    raise HTTPException(500, "Could not create a rider ID, please try again")
+
+
+async def refresh_rider_code(u: dict) -> dict:
+    old = u.get("rider_code") or ""
+    if old.startswith(await rider_prefix(u) + "-"):
+        return u
+    parts = old.split("-")
+    keep = parts[-1] if len(parts) == 4 and len(parts[-1]) == 5 else None
+    code = await new_rider_code(u, keep)
+    await db.users.update_one({"id": u["id"]}, {"$set": {"rider_code": code}, **({"$addToSet": {"legacy_codes": old}} if old else {})})
+    await db.registrations.update_many({"rider_id": u["id"]}, {"$set": {"rider_code": code}})
+    await db.rides.update_many({"participants.id": u["id"]}, {"$set": {"participants.$.rider_code": code}})
+    return {**u, "rider_code": code}
+

@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Captcha, Field, Logo } from "@/components/common";
+import { idPreview, RegionFields } from "@/components/RegionFields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -134,7 +135,7 @@ function RiderLogin() {
       <form onSubmit={submit} className="space-y-4" data-testid="login-form">
         <Field label="NERM Rider ID or email" id="ident">
           <Input id="ident" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })}
-            placeholder="NERM-000001 or you@email.com" required data-testid="login-identifier-input" />
+            placeholder="NERM-TR-01-7K3QX or you@email.com" required data-testid="login-identifier-input" />
         </Field>
         <Field label="Password" id="pw">
           <Input id="pw" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
@@ -155,7 +156,7 @@ const SEL = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
 export function Signup() {
   const { signIn } = useAuth();
-  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "", dl_number: "", emergency: "", blood_group: "", state_id: "", club_id: "", country: "India" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "", dl_number: "", emergency: "", blood_group: "", state_id: "", club_id: "", country: "India", country_code: "IN", district_code: "", district: "" });
   const [photo, setPhoto] = useState(null);
   const [states, setStates] = useState([]);
   const [clubs, setClubs] = useState([]);
@@ -184,7 +185,7 @@ export function Signup() {
     let r;
     try {
       const { confirm, club_id, ...body } = form;
-      r = await api.post("/auth/register", { ...body, club_id: club_id || null, state_id: form.state_id || null, email_code: code });
+      r = await api.post("/auth/register", { ...body, club_id: club_id || null, state_id: form.state_id || null, district_code: form.district_code || "00", email_code: code });
       signIn(r.data);
     } catch (err) { toast.error(errMsg(err)); setBusy(false); return; }
     try {
@@ -216,12 +217,11 @@ export function Signup() {
           <Field label="Emergency number" id="em"><Input id="em" value={form.emergency} onChange={set("emergency")} required data-testid="signup-emergency-input" /></Field>
           <Field label="Blood group" id="bg"><select id="bg" value={form.blood_group} onChange={set("blood_group")} required className="h-10 w-full rounded-md border bg-background px-3 text-sm" data-testid="signup-blood-select">
             <option value="">Select</option>{["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((b) => <option key={b}>{b}</option>)}</select></Field>
-          <Field label="State" id="st"><select id="st" value={form.state_id} onChange={set("state_id")} required className={SEL} data-testid="signup-state-select">
-            <option value="">Select</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-          <Field label="Country" id="co"><Input id="co" value={form.country} onChange={set("country")} required data-testid="signup-country-input" /></Field>
+          <RegionFields f={form} setF={setForm} states={states} prefix="signup" />
           <Field label="Your club" id="cl" hint="Your club moderator approves the request"><select id="cl" value={form.club_id} onChange={set("club_id")} className={SEL} data-testid="signup-club-select">
             <option value="">No club / solo rider</option>{clubs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         </div>
+        <p className="-mt-2 text-xs text-muted-foreground" data-testid="signup-id-preview">Your NERM ID will look like <b>{idPreview(form, states)}</b></p>
         <p className="-mt-2 text-xs text-muted-foreground">Club not listed? <Link to="/register-club" className="font-medium text-primary hover:underline" data-testid="signup-register-club-link">Register your club</Link></p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Password" id="p1" hint="At least 8 characters"><Input id="p1" type="password" minLength={8} value={form.password} onChange={set("password")} required data-testid="signup-password-input" /></Field>

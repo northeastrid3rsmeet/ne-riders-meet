@@ -12,10 +12,10 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-const BLANK = { club_id: "", title: "", ride_date: "", meet_time: "", start_point: "", destination: "", distance_km: "", max_riders: "", description: "", public: true };
+const BLANK = { club_id: "", title: "", ride_date: "", meet_time: "", start_point: "", destination: "", distance_km: "", max_riders: "", description: "", route: "", rules: "", map_url: "", public: true };
 const SEL = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
-function NewRide({ open, setOpen, clubs, onDone, ride }) {
+export function NewRide({ open, setOpen, clubs, onDone, ride }) {
   const [f, setF] = useState(BLANK);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -47,7 +47,10 @@ function NewRide({ open, setOpen, clubs, onDone, ride }) {
           <Field label="Destination"><Input value={f.destination} onChange={set("destination")} required data-testid="ride-destination" /></Field>
           <Field label="Distance (km)"><Input type="number" value={f.distance_km} onChange={set("distance_km")} data-testid="ride-distance" /></Field>
           <Field label="Max riders (empty = no limit)"><Input type="number" min={1} value={f.max_riders} onChange={set("max_riders")} data-testid="ride-max" /></Field>
-          <div className="sm:col-span-2"><Field label="Details, route & rules"><Textarea value={f.description} onChange={set("description")} data-testid="ride-description" /></Field></div>
+          <div className="sm:col-span-2"><Field label="About this ride"><Textarea value={f.description} onChange={set("description")} data-testid="ride-description" /></Field></div>
+          <div className="sm:col-span-2"><Field label="Full route (stops, fuel, breaks)"><Textarea value={f.route} onChange={set("route")} data-testid="ride-route" /></Field></div>
+          <div className="sm:col-span-2"><Field label="Ride rules"><Textarea value={f.rules} onChange={set("rules")} data-testid="ride-rules" /></Field></div>
+          <div className="sm:col-span-2"><Field label="Map link (Google Maps, optional)"><Input type="url" value={f.map_url} onChange={set("map_url")} placeholder="https://maps.app.goo.gl/..." data-testid="ride-map-url" /></Field></div>
           <label className="flex items-center gap-3 text-sm sm:col-span-2"><Switch checked={f.public !== false} onCheckedChange={(v) => setF({ ...f, public: v })} data-testid="ride-public" />
             Show this ride to everyone (only approved club members can join)</label>
           <Button type="submit" disabled={busy || !f.club_id} data-testid="ride-submit">{busy ? "Saving…" : ride ? "Save changes" : "Create ride"}</Button>
@@ -76,7 +79,7 @@ function RideCard({ r, reload, onEdit, user }) {
           : !r.public && <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs">Club only</span>}
       </div>
       <div className="p-4">
-        <p className="text-lg font-semibold leading-snug">{r.title}</p>
+        <Link to={`/rides/${r.id}`} className="text-lg font-semibold leading-snug hover:text-primary hover:underline" data-testid={`ride-open-${r.id}`}>{r.title}</Link>
         <div className="mt-2 space-y-1.5 text-sm">
           <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary" />{fmtDate(r.ride_date)}{r.meet_time && <><Clock className="ml-2 h-4 w-4 text-primary" />{r.meet_time}</>}</p>
           <p className="flex items-center gap-2"><MapPin className="h-4 w-4 text-primary" />{r.start_point}<span className="text-muted-foreground">→</span>{r.destination}</p>
@@ -85,7 +88,8 @@ function RideCard({ r, reload, onEdit, user }) {
         {r.description && <p className="mt-3 line-clamp-3 whitespace-pre-line text-sm text-muted-foreground">{r.description}</p>}
         {r.participants.length > 0 && <p className="mt-2 text-xs text-muted-foreground">Riding: {r.participants.map((p) => p.name).join(", ")}</p>}
         {!past && <div className="mt-4 flex flex-wrap gap-2">
-          {!user ? <Button asChild size="sm" variant="outline" data-testid={`ride-login-${r.id}`}><Link to="/login">Log in to join</Link></Button>
+          <Button asChild size="sm" variant="secondary" data-testid={`ride-view-${r.id}`}><Link to={`/rides/${r.id}`}>View ride</Link></Button>
+          {!user ? <Button asChild size="sm" variant="outline" data-testid={`ride-login-${r.id}`}><Link to="/login" state={{ from: `/rides/${r.id}` }}>Log in to join</Link></Button>
             : r.joined ? <Button size="sm" variant="outline" onClick={() => act("leave", "You left the ride")} data-testid={`ride-leave-${r.id}`}>Leave ride</Button>
             : r.can_join ? <Button size="sm" onClick={() => act("join", "You joined the ride")} data-testid={`ride-join-${r.id}`}>Join ride</Button>
             : r.status === "scheduled" && !r.is_full && <span className="text-xs text-muted-foreground">Only approved {r.club_name} members can join</span>}

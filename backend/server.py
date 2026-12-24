@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from starlette.middleware.cors import CORSMiddleware
 
-from core import client, db, new_id, now_iso
+from core import client, db, new_id, now_iso, refresh_rider_code
 from routes_admin import router as admin_router
 from routes_community import router as community_router
 from routes_extras import router as extras_router
@@ -25,6 +25,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     "users": [IndexModel([("id", ASCENDING)], name="id", unique=True),
               IndexModel([("email", ASCENDING)], name="email", unique=True),
               IndexModel([("rider_code", ASCENDING)], name="rider_code", unique=True),
+              IndexModel([("legacy_codes", ASCENDING)], name="legacy_codes"),
               IndexModel([("club_id", ASCENDING), ("club_status", ASCENDING)], name="club_status"),
               IndexModel([("last_seen_at", DESCENDING)], name="last_seen"),
               IndexModel([("created_at", DESCENDING)], name="created_desc")],
@@ -213,12 +214,36 @@ async def startup():
     await seed()
     await ensure_indexes()
     await migrate_logo()
+    await add_india_states()
+    await migrate_rider_codes()
     host = await db.clubs.find_one({"name": {"$regex": "^Intrepidus Leones Tripura$", "$options": "i"}}, {"_id": 0, "id": 1, "name": 1})
     if host:
         await db.events.update_many({"title": {"$regex": "2027"}, "host_club_id": {"$in": [None, ""]}},
                                     {"$set": {"host_club_id": host["id"], "host_club": host["name"]}})
     app.state.files_task = asyncio.create_task(migrate_files())
     app.state.resume_task = asyncio.create_task(resume_queued())
+
+
+INDIA_STATES = [("AN", "Andaman & Nicobar"), ("AP", "Andhra Pradesh"), ("BR", "Bihar"), ("CG", "Chhattisgarh"), ("CH", "Chandigarh"),
+                ("DD", "Dadra & Nagar Haveli and Daman & Diu"), ("DL", "Delhi"), ("GA", "Goa"), ("GJ", "Gujarat"), ("HR", "Haryana"),
+                ("HP", "Himachal Pradesh"), ("JK", "Jammu & Kashmir"), ("JH", "Jharkhand"), ("KA", "Karnataka"), ("KL", "Kerala"),
+                ("LA", "Ladakh"), ("LD", "Lakshadweep"), ("MP", "Madhya Pradesh"), ("MH", "Maharashtra"), ("OD", "Odisha"),
+                ("PY", "Puducherry"), ("PB", "Punjab"), ("RJ", "Rajasthan"), ("TN", "Tamil Nadu"), ("TS", "Telangana"),
+                ("UP", "Uttar Pradesh"), ("UK", "Uttarakhand"), ("WB", "West Bengal")]
+
+
+async def add_india_states():
+    for c, n in INDIA_STATES:
+        await db.states.update_one({"code": c}, {"$setOnInsert": {"id": new_id(), "code": c, "name": n, "north_east": False}}, upsert=True)
+    await db.states.update_many({"code": {"$in": [c for c, _ in NE_STATES if c != "OT"]}}, {"$set": {"north_east": True}})
+
+
+async def migrate_rider_codes():
+    async for u in db.users.find({"rider_code": {"$regex": r"^NERM-\d{6}$"}}, {"_id": 0}):
+        try:
+            await refresh_rider_code(u)
+        except Exception as exc:
+            logger.error("rider code migration %s: %s", u.get("id"), exc)
 
 
 async def migrate_logo():
