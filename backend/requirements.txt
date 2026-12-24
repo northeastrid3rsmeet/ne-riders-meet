@@ -81,6 +81,7 @@ protobuf==5.29.6
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycodestyle==2.15.0
+pycountry==26.2.16
 pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5

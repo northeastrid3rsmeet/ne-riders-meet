@@ -84,3 +84,12 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Theme presets in Admin > Site content (Leones Crimson default, Forest, Earth, Monsoon, Dusk, Custom); lib/theme.js applies CSS vars.
 - Open (iteration 10): state SPOC scope for solo/international, private rides via stale club_scope, ensure_club_login reactivating disabled staff/roles, OTP bypass for approved applicants, registration_admin club approval, host club seed on fresh install, override ignoring phase capacity, require_verification=false bypassing coordinator, transfers keeping country, declined club names blocked, live board counting, indexes, guest club decision notice, ride details expand, misc UI.
 
+
+
+## 2026-12-24 (round 10)
+- Rider IDs: NERM-<state code>-<RTO district 01-99>-<5 random>; non-India NERM-<ISO country>-00-<5>. Rider picks country/state/RTO code/district name (RegionFields). Existing riders migrated (old code in legacy_codes, still works for login/lookups); district RTO code now a required profile field for Indian riders. All Indian states seeded (north_east flag). pycountry maps stored country names.
+- Digital Rider ID + pass card: no motorcycle, DL number, club logo top-right, QR centred at bottom.
+- Ride detail page /rides/:id (GET /api/rides/{id}): route, rules, map link (or auto Google Maps directions), joined riders; ride form has route/rules/map_url.
+- Admin: grouped sidebar, phone slide-out admin menu, to-do cards (/api/admin/todos, refreshed every 30s), club moderator home with quick actions (/register?type=club opens bulk booking).
+- Open (iteration 11): state SPOC scope for solo/international, ensure_club_login role/password/otp issues, registration category not updated after country change, full country list, member photos on ride roster, moderator member count, to-do destination filters, Digital ID QR at gate, pass club logo after membership revoked, payments to-do for non-finance admins, indexes, club login IDs without district, moderator home without event, invented default ride rules, ID page lookup error.
+

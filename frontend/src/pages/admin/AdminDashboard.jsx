@@ -37,7 +37,12 @@ const TODOS = [
 
 function Todos({ eventId }) {
   const [t, setT] = useState(null);
-  useEffect(() => { api.get("/admin/todos", { params: { event_id: eventId } }).then((r) => setT(r.data)).catch(() => setT({})); }, [eventId]);
+  useEffect(() => {
+    const load = () => api.get("/admin/todos", { params: { event_id: eventId } }).then((r) => setT(r.data)).catch(() => setT((x) => x || {}));
+    load();
+    const id = setInterval(load, 30000);
+    return () => clearInterval(id);
+  }, [eventId]);
   if (!t) return null;
   const items = TODOS.filter(([k]) => k in t);
   if (!items.length) return null;

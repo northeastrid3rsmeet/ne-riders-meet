@@ -6,6 +6,7 @@ from pathlib import Path
 
 import bcrypt
 import jwt
+import pycountry
 from dotenv import load_dotenv
 from fastapi import Depends, Header, HTTPException, Query
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -140,6 +141,11 @@ def rider_query(code: str) -> dict:
 
 async def rider_prefix(u: dict) -> str:
     cc = (u.get("country_code") or "").upper()
+    if not cc and (u.get("country") or "India").strip().lower() not in ("india", ""):
+        try:
+            cc = pycountry.countries.lookup(u["country"].strip()).alpha_2
+        except LookupError:
+            cc = ""
     if cc and cc != "IN":
         return f"NERM-{cc}-00"
     st = await db.states.find_one({"id": u.get("state_id")}, {"_id": 0, "code": 1}) if u.get("state_id") else None

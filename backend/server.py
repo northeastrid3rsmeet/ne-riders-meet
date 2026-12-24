@@ -239,7 +239,8 @@ async def add_india_states():
 
 
 async def migrate_rider_codes():
-    async for u in db.users.find({"rider_code": {"$regex": r"^NERM-\d{6}$"}}, {"_id": 0}):
+    async for u in db.users.find({"$or": [{"rider_code": {"$regex": r"^NERM-\d{6}$"}},
+                                          {"rider_code": {"$regex": r"^NERM-XX-"}, "country": {"$nin": [None, "", "India"]}}]}, {"_id": 0}):
         try:
             await refresh_rider_code(u)
         except Exception as exc:
