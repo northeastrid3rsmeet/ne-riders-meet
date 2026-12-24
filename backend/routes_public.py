@@ -510,7 +510,8 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
             if await db.registrations.count_documents({"event_id": event_id, "club_id": cid_, "status": {"$in": ACTIVE_REG}}) > int(quotas[cid_]):
                 raise HTTPException(400, "Your club's quota was just used up by another booking. Please check again.")
         phase_now = await usage(event_id, "phase_id")
-        if any(phase_now.get(pid, 0) > cap for pid, cap in phase_cap.items()):
+        mine = {p[3].get("id") for p in prepared}
+        if any(phase_now.get(pid, 0) > cap for pid, cap in phase_cap.items() if pid in mine):
             raise HTTPException(400, "That phase just sold out. Please check the live board.")
         if over or (has_cap(ev.get("capacity")) and sum(used_now.values()) > int(ev["capacity"])):
             raise HTTPException(400, "Those slots were just taken by someone else. Please choose again.")

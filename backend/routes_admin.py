@@ -31,7 +31,7 @@ def scope_filter(user: dict) -> dict:
         return {}
     ors = []
     if "club_moderator" in user.get("roles", []) and user.get("club_scope"):
-        ors.append({"club_id": {"$in": user["club_scope"]}})
+        ors.append({"club_id": {"$in": user["club_scope"]}, "category": {"$ne": "international"}})
         ors.append({"category": "solo", "approver_club_id": {"$in": user["club_scope"]}})
     if "coordinator" in user.get("roles", []) and user.get("country_scope"):
         ors.append({"category": "international", "country": {"$in": [re.compile(f"^{re.escape(c.strip())}$", re.I) for c in user["country_scope"]]}})

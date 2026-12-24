@@ -88,7 +88,7 @@ async def ensure_club_login(club: dict, email: str, name: str, phone: str = ""):
     if u:
         if "super_admin" in (u.get("roles") or []):
             raise HTTPException(400, "This email belongs to the super admin")
-        await db.users.update_one({"id": u["id"]}, {"$set": {"otp_login": True, "status": "active"},
+        await db.users.update_one({"id": u["id"]}, {"$set": {"otp_login": True, "status": "active", "club_id": club["id"], "club_status": "verified"},
                                                      "$addToSet": {"roles": "club_moderator", "club_scope": club["id"]}})
         return
     u = {"id": new_id(), "rider_code": f"NERM-{await next_seq('rider'):06d}", "name": name, "email": email, "phone": phone,

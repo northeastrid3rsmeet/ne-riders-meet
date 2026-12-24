@@ -72,3 +72,15 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 
 
 
+
+
+## 2026-12-24 (round 9)
+- Coordinator queue: coordinators see Dashboard/Registrations/Verification for international riders of their countries (case-insensitive); only coordinators/super admin can decide international; riders outside India are 'international' even in a club; club moderators no longer see international registrations.
+- Phase slot limits enforced at booking (0 = sold out); live board shows "Sold out" per phase/total.
+- Rides page rebuilt BOBMC Buzz-style, public (public rides for guests, club-only rides for members); zones, older rides (?when=past), ride "show to everyone" switch.
+- /register-club public: guest form with logo upload + club email code (/api/clubs/register/code, /guest); approval creates OTP club login for the club email.
+- Signup: club dropdown (join request), country, email code step (/api/auth/signup/code; register requires email_code); profile details saved even if photo upload fails.
+- Help articles: YouTube iframe or uploaded video (purpose help_video); help page title/subtitle editable.
+- Theme presets in Admin > Site content (Leones Crimson default, Forest, Earth, Monsoon, Dusk, Custom); lib/theme.js applies CSS vars.
+- Open (iteration 10): state SPOC scope for solo/international, private rides via stale club_scope, ensure_club_login reactivating disabled staff/roles, OTP bypass for approved applicants, registration_admin club approval, host club seed on fresh install, override ignoring phase capacity, require_verification=false bypassing coordinator, transfers keeping country, declined club names blocked, live board counting, indexes, guest club decision notice, ride details expand, misc UI.
+
