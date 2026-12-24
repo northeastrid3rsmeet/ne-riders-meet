@@ -28,6 +28,7 @@ const Breakdown = ({ title, data, testId }) => {
 const TODOS = [
   ["verification", "Riders to verify", "/admin/verification", ClipboardCheck],
   ["payments", "Payments to check", "/admin/payments", Wallet],
+  ["held", "Failed payments on hold", "/admin/payments", Wallet],
   ["join_requests", "Club join requests", "/admin/clubs", UserPlus],
   ["club_approvals", "New clubs to approve", "/club-approvals", BadgeCheck],
   ["tickets", "Open support tickets", "/admin/support", LifeBuoy],

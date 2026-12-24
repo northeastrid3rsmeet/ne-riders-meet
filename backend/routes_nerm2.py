@@ -104,6 +104,7 @@ async def create_club_login(body: ClubLoginIn, user=Depends(require())):
         raise HTTPException(404, "Club not found")
     email = body.email.strip().lower()
     await ensure_club_login(club, email, body.name, body.phone)
+    await welcome_moderator(club, email, body.name)
     await audit(user, "club_login.created", "club", club["id"], after={"email": email})
     return {"ok": True, "email": email, "club": club["name"]}
 
@@ -248,6 +249,7 @@ async def admin_todos(event_id: str | None = None, user=Depends(current_user)):
             out["verification"] = 0
     if event_id and has_role(user, "finance_admin", "registration_admin"):
         out["payments"] = await db.bookings.count_documents({"event_id": event_id, "status": "payment_review"})
+        out["held"] = await db.bookings.count_documents({"event_id": event_id, "status": "slot_hold"})
     clubs = None if reg_admin else mod_clubs(user)
     if reg_admin or clubs:
         out["join_requests"] = await db.users.count_documents({"club_status": "pending"} | ({} if reg_admin else {"club_id": {"$in": clubs}}))
@@ -311,19 +313,139 @@ async def email_test(body: TestMail, user=Depends(require())):
     return {"ok": True, "via": ("gmail" if res.startswith("gmail:") else "app_password") if res else "skipped_test_address"}
 
 
-# ---------- SBI ePay (ready, waiting for bank credentials) ----------
-SBI_KEYS = ("SBI_EPAY_MERCHANT_ID", "SBI_EPAY_AGGREGATOR_ID", "SBI_EPAY_ENCRYPTION_KEY")
+# ---------- clubs: archive / restore ----------
+@router.post("/admin/clubs/{cid}/archive")
+async def archive_club(cid: str, user=Depends(require("registration_admin"))):
+    c = await db.clubs.find_one({"id": cid}, P)
+    if not c or c.get("status") == "archived":
+        raise HTTPException(404, "Club not found or already archived")
+    await db.clubs.update_one({"id": cid}, {"$set": {"status": "archived", "archived_from": c.get("status"), "archived_at": now_iso(), "archived_by": user["name"]}})
+    await audit(user, "club.archived", "club", cid, before={"status": c.get("status")})
+    return {"ok": True}
 
 
-@router.get("/payments/sbi-epay/status")
-async def sbi_status():
-    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "sbi_epay_enabled": 1}) or {}
-    return {"enabled": bool(s.get("sbi_epay_enabled")), "configured": all(os.environ.get(k) for k in SBI_KEYS)}
+@router.post("/admin/clubs/{cid}/restore")
+async def restore_club(cid: str, user=Depends(require("registration_admin"))):
+    c = await db.clubs.find_one({"id": cid, "status": "archived"}, P)
+    if not c:
+        raise HTTPException(404, "Archived club not found")
+    await db.clubs.update_one({"id": cid}, {"$set": {"status": c.get("archived_from") if c.get("archived_from") not in (None, "archived") else "active"},
+                                            "$unset": {"archived_from": "", "archived_at": "", "archived_by": ""}})
+    await audit(user, "club.restored", "club", cid)
+    return {"ok": True}
 
 
-@router.post("/payments/sbi-epay/start/{booking_id}")
-async def sbi_start(booking_id: str, user=Depends(current_user)):
-    b = await db.bookings.find_one({"id": booking_id, "rider_ids": user["id"]}, {"_id": 0, "id": 1})
-    if not b:
-        raise HTTPException(404, "Booking not found")
-    raise HTTPException(503, "Online payment with SBI ePay is being set up. Please pay by UPI or bank transfer for now.")
+# ---------- NEAR clubs: Excel import + bulk moderator logins ----------
+IMPORT_COLS = ["Club name", "State code", "City", "Club email", "WhatsApp", "President name", "Moderator name", "Moderator email", "Moderator phone"]
+
+
+async def welcome_moderator(club: dict, email: str, name: str):
+    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "site_url": 1}) or {}
+    url = (s.get("site_url") or "https://nerm.online").rstrip("/")
+    body = (f"<p>Hi {escape(name)},</p><p>You are now a club admin for <b>{escape(club['name'])}</b> on NERM Online.</p>"
+            f"<ol><li>Open <a href=\"{escape(url)}/login\">{escape(url)}/login</a></li><li>Choose the <b>Club admin (OTP)</b> tab</li>"
+            f"<li>Enter <b>{escape(email)}</b> and type the 6-digit code we email you</li></ol>"
+            "<p>From your club dashboard you can approve join requests, register members in bulk for NERM and post club rides.</p>")
+    try:
+        await send_email(to=[email], subject=f"Your NERM club admin login – {club['name']}", html=_mail("Welcome, club admin", body),
+                         idempotency_key=f"club-welcome-{club['id']}-{email}")
+    except Exception as exc:
+        logging.getLogger(__name__).error("welcome email failed for club %s: %s", club["id"], type(exc).__name__)
+
+
+async def near_login(club: dict, email: str, name: str, phone: str = "") -> str:
+    if club.get("club_type") != "NEAR":
+        return "skipped: not a NEAR club"
+    email = (email or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        return "skipped: no valid moderator email"
+    if await db.users.find_one({"email": email, "otp_login": True, "club_scope": club["id"]}, {"_id": 1}):
+        return "login already exists"
+    await ensure_club_login(club, email, name or club.get("president_name") or club["name"], phone)
+    await welcome_moderator(club, email, name or "club admin")
+    return "login created, welcome email sent"
+
+
+@router.get("/admin/clubs/import-template")
+async def import_template(user=Depends(require("registration_admin"))):
+    import io
+    from openpyxl import Workbook
+    from fastapi.responses import StreamingResponse
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "NEAR clubs"
+    ws.append(IMPORT_COLS)
+    ws.append(["Example Riders Club", "TR", "Agartala", "club@example.com", "9876543210", "President Name", "Moderator Name", "moderator@example.com", "9876543210"])
+    st = wb.create_sheet("State codes")
+    st.append(["Code", "State"])
+    for s in await db.states.find({}, {"_id": 0, "code": 1, "name": 1}).sort("name", 1).to_list(100):
+        st.append([s.get("code"), s.get("name")])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": "attachment; filename=nerm-near-clubs-template.xlsx"})
+
+
+@router.post("/admin/clubs/import")
+async def import_clubs(file: UploadFile = File(...), create_logins: bool = Form(True), user=Depends(require("registration_admin"))):
+    import io
+    from openpyxl import load_workbook
+    data = await file.read()
+    if not (file.filename or "").lower().endswith(".xlsx") or len(data) > 5 * 1024 * 1024:
+        raise HTTPException(400, "Upload the Excel template (.xlsx, under 5 MB)")
+    try:
+        ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).worksheets[0]
+        rows = list(ws.iter_rows(values_only=True))
+    except Exception:
+        raise HTTPException(400, "This file could not be read as an Excel sheet")
+    head = [str(h or "").strip().lower() for h in rows[0]] if rows else []
+    col = {c: head.index(c.lower()) for c in IMPORT_COLS if c.lower() in head}
+    if "Club name" not in col:
+        raise HTTPException(400, "The first row must contain the template headings (Club name, State code, …)")
+    states = {(s.get("code") or "").upper(): s["id"] for s in await db.states.find({}, {"_id": 0, "id": 1, "code": 1}).to_list(100)}
+    out = []
+    for i, r in enumerate(rows[1:501], start=2):
+        v = {c: str(r[j]).strip() if j < len(r) and r[j] is not None else "" for c, j in col.items()}
+        name = v.get("Club name", "")
+        if not name:
+            continue
+        if name.lower() == "example riders club":
+            continue
+        fields = {"name": name, "club_type": "NEAR", "city": v.get("City", ""), "email": v.get("Club email", "").lower(),
+                  "whatsapp": v.get("WhatsApp", ""), "president_name": v.get("President name", ""), "contact_name": v.get("President name", "")}
+        sc = v.get("State code", "").upper()
+        if sc and sc not in states:
+            out.append({"row": i, "club": name, "result": f"skipped: unknown state code {sc}"})
+            continue
+        if sc:
+            fields["state_id"] = states[sc]
+        fields = {k: x for k, x in fields.items() if x}
+        c = await db.clubs.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}, P)
+        if c:
+            await db.clubs.update_one({"id": c["id"]}, {"$set": fields | ({"status": "active"} if c.get("status") == "pending" else {})})
+            c |= fields
+            res = "updated"
+        else:
+            c = {"id": new_id(), "status": "active", "created_at": now_iso(), "source": "excel_import"} | fields
+            await db.clubs.insert_one(c.copy())
+            res = "added"
+        if create_logins and (v.get("Moderator email") or fields.get("email")):
+            res += "; " + await near_login(c, v.get("Moderator email") or fields.get("email"), v.get("Moderator name") or fields.get("president_name", ""), v.get("Moderator phone", ""))
+        out.append({"row": i, "club": name, "result": res})
+    await audit(user, "club.import", "club", "bulk", after={"rows": len(out)})
+    return {"rows": out, "added": sum(1 for o in out if o["result"].startswith("added")), "updated": sum(1 for o in out if o["result"].startswith("updated"))}
+
+
+class BulkLoginsIn(BaseModel):
+    club_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+@router.post("/admin/club-logins/bulk")
+async def bulk_logins(body: BulkLoginsIn, user=Depends(require())):
+    q = {"club_type": "NEAR", "status": "active"} | ({"id": {"$in": body.club_ids}} if body.club_ids else {})
+    out = []
+    for c in await db.clubs.find(q, P).sort("name", 1).to_list(500):
+        out.append({"club": c["name"], "email": c.get("email") or "", "result": await near_login(c, c.get("email") or "", c.get("president_name") or "")})
+    await audit(user, "club_login.bulk", "club", "bulk", after={"count": len(out)})
+    return {"rows": out, "created": sum(1 for o in out if o["result"].startswith("login created"))}

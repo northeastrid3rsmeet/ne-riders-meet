@@ -90,7 +90,7 @@ export default function ProfileEditor({ profile, onSave, showConsent = true, adm
         <Field label="T-shirt size"><Pick value={f.tshirt_size} onChange={set("tshirt_size")} placeholder="Select" testId="pf-tshirt"
           options={TSHIRT.map((v) => ({ value: v, label: v }))} /></Field>
         <RegionFields f={f} setF={setF} states={states} prefix="pf" />
-        <p className="self-end pb-2 text-xs text-muted-foreground" data-testid="pf-id-preview">Your NERM ID follows this: <b>{idPreview(f, states).replace("XXXXX", (f.rider_code || "").split("-")[3] || "XXXXX")}</b></p>
+        <p className="self-end pb-2 text-xs text-muted-foreground" data-testid="pf-id-preview">Your NERM ID follows this: <b>{idPreview(f, states).replace("XXXXX", (f.rider_code || "").split("-").pop() || "XXXXX")}</b></p>
         <Field label="City / town"><Input value={f.city || ""} onChange={set("city")} data-testid="pf-city" /></Field>
         <Field label="PIN code"><Input value={f.pincode || ""} onChange={set("pincode")} data-testid="pf-pincode" /></Field>
       </div>

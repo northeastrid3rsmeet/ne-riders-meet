@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { CheckCircle2, Clock, Copy, Loader2, Upload } from "lucide-react";
@@ -60,8 +60,68 @@ const Copyable = ({ label, value, testId }) => (
   </div>
 );
 
+const loadRzp = () => new Promise((resolve, reject) => {
+  if (window.Razorpay) return resolve();
+  const s = document.createElement("script");
+  s.src = "https://checkout.razorpay.com/v1/checkout.js";
+  s.onload = resolve; s.onerror = () => reject(new Error("Could not load Razorpay. Check your connection."));
+  document.body.appendChild(s);
+});
+
+function OnlinePay({ b, reload, methods }) {
+  const [busy, setBusy] = useState("");
+  const rzp = async () => {
+    setBusy("razorpay");
+    try {
+      await loadRzp();
+      const o = (await api.post(`/payments/razorpay/order/${b.id}`)).data;
+      const chk = new window.Razorpay({
+        key: o.key_id, amount: o.amount, currency: o.currency, order_id: o.order_id, name: "NERM Online", description: o.description,
+        prefill: { name: o.name, email: o.email, contact: o.phone }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue("--terracotta").trim() || "#b3121b" },
+        handler: async (resp) => {
+          try {
+            const v = (await api.post("/payments/razorpay/verify", resp)).data;
+            if (v.success) toast.success("Payment received – registration successful!"); else toast("Payment received, confirming with Razorpay…");
+          } catch (err) { toast.error(errMsg(err)); }
+          reload();
+        },
+        modal: { ondismiss: () => setBusy("") },
+      });
+      chk.on("payment.failed", async (resp) => {
+        await api.post("/payments/razorpay/failed", { order_id: o.order_id, reason: resp.error?.description || "" }).catch(() => {});
+        toast.error("Payment failed – your slot is kept on hold. The NERM team will help you complete it.");
+        reload();
+      });
+      chk.open();
+    } catch (err) { toast.error(errMsg(err)); setBusy(""); }
+  };
+  const sbi = async () => {
+    setBusy("sbi");
+    try {
+      const { action, fields } = (await api.post(`/payments/sbi-epay/start/${b.id}`)).data;
+      const form = document.createElement("form");
+      form.method = "POST"; form.action = action;
+      Object.entries(fields).forEach(([k, v]) => { const i = document.createElement("input"); i.type = "hidden"; i.name = k; i.value = v; form.appendChild(i); });
+      document.body.appendChild(form); form.submit();
+    } catch (err) { toast.error(errMsg(err)); setBusy(""); }
+  };
+  if (!methods.razorpay.enabled && !methods.sbi_epay.enabled) return null;
+  return (
+    <div className="mt-5 rounded-lg border-2 border-primary/30 bg-accent/40 p-4" data-testid="online-pay">
+      <p className="font-semibold">Pay online – instant confirmation</p>
+      <p className="text-xs text-muted-foreground">Your registration is confirmed as soon as the payment goes through.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {methods.razorpay.enabled && <Button onClick={rzp} disabled={!!busy} data-testid="pay-razorpay">{busy === "razorpay" ? "Opening…" : "Pay with Razorpay (UPI / card / netbanking)"}</Button>}
+        {methods.sbi_epay.enabled && <Button variant="outline" onClick={sbi} disabled={!!busy} data-testid="pay-sbi-epay">{busy === "sbi" ? "Opening SBI ePay…" : "Pay with SBI ePay"}</Button>}
+      </div>
+    </div>
+  );
+}
+
 function PaymentDesk({ b, reload }) {
   const ev = b.event;
+  const [methods, setMethods] = useState(null);
+  useEffect(() => { api.get("/payments/methods").then((r) => setMethods(r.data)).catch(() => setMethods({ manual: true, razorpay: {}, sbi_epay: {} })); }, []);
   const [f, setF] = useState({ method: "upi", utr: "", proof_path: "", paid_on: "", payer_name: "" });
   const [fileName, setFileName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,6 +144,9 @@ function PaymentDesk({ b, reload }) {
         {b.payment_deadline && <Countdown deadline={b.payment_deadline} />}
       </div>
       {b.last_rejection && <p className="mt-4 rounded-md bg-[#fef2f2] p-3 text-sm text-[#991b1b]" data-testid="payment-rejection">Your previous proof was rejected: {b.last_rejection}. Please submit again.</p>}
+      {methods && <OnlinePay b={b} reload={reload} methods={methods} />}
+      {methods && !methods.manual ? null : <>
+      {methods && (methods.razorpay.enabled || methods.sbi_epay.enabled) && <p className="mt-5 text-sm font-semibold">Or pay by UPI / bank transfer and upload the proof</p>}
       <Tabs value={f.method} onValueChange={(v) => setF({ ...f, method: v })} className="mt-5">
         <TabsList><TabsTrigger value="upi" data-testid="pay-tab-upi">UPI</TabsTrigger><TabsTrigger value="bank" data-testid="pay-tab-bank">Bank transfer</TabsTrigger></TabsList>
         <TabsContent value="upi" className="grid gap-5 sm:grid-cols-[auto_1fr]">
@@ -122,6 +185,7 @@ function PaymentDesk({ b, reload }) {
           <Button type="submit" size="lg" disabled={busy || !f.proof_path || f.utr.length < 6} data-testid="payment-submit-button">Submit payment proof</Button>
         </div>
       </form>
+      </>}
     </section>
   );
 }
@@ -143,7 +207,16 @@ export function BookingDetail() {
   const { user } = useAuth();
   const [b, setB] = useState(null);
   const load = useCallback(() => api.get(`/bookings/${id}`).then((r) => setB(r.data)).catch((e) => toast.error(errMsg(e))), [id]);
+  const [params, setParams] = useSearchParams();
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const p = params.get("payment");
+    if (!p) return;
+    if (p === "success") toast.success("Payment received – registration successful!");
+    else if (p === "failed") toast.error("Payment failed – your slot is kept on hold.");
+    else toast("We're confirming your payment with the bank. This page will update shortly.");
+    setParams({}, { replace: true });
+  }, [params, setParams]);
   if (!b) return <Spinner />;
   const owner = b.created_by === user.id;
   const cancel = async () => {
@@ -159,7 +232,8 @@ export function BookingDetail() {
         <div className="space-y-6">
           {b.status === "awaiting_verification" && <div className="rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]">Your club moderator / state SPOC is verifying the riders. The payment window opens once everyone is verified.</div>}
           {b.status === "payment_review" && <div className="rounded-lg border border-[#cfe0fb] bg-[#eff6ff] p-4 text-sm text-[#1e40af]" data-testid="payment-review-note">Payment proof received (UTR {b.payment?.utr}). The NERM team is verifying it – usually within a day.</div>}
-          {b.status === "confirmed" && <div className="rounded-lg border border-[#cfe5cf] bg-[#edf7ed] p-4 text-sm text-[#1e4620]">Confirmed! Receipt {b.receipt_no}. Passes are in each rider's <Link to="/profile" className="font-semibold underline">My NERM</Link>.</div>}
+          {b.status === "confirmed" && <div className="rounded-lg border border-[#cfe5cf] bg-[#edf7ed] p-4 text-sm text-[#1e4620]" data-testid="booking-success"><p className="text-base font-semibold">Registration successful!</p>Receipt {b.receipt_no}. Passes are in each rider's <Link to="/profile" className="font-semibold underline">My NERM</Link>.</div>}
+          {b.status === "slot_hold" && <div className="rounded-lg border border-[#f5c2c0] bg-[#fef2f2] p-4 text-sm text-[#991b1b]" data-testid="slot-hold-note"><p className="font-semibold">Payment not completed – your slot is on hold</p>Nothing more is needed right now. The NERM team will confirm your payment or send you a new payment option. {b.event.contact_email && `Questions? ${b.event.contact_email}`}</div>}
           {b.status === "payment_pending" && owner && <PaymentDesk b={b} reload={load} />}
           <section className="rounded-lg border bg-card">
             <div className="border-b px-4 py-3 font-semibold">Riders</div>

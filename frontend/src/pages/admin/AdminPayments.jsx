@@ -9,10 +9,67 @@ import { SimpleSelect } from "./AdminRegistrations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-const B_STATUSES = ["payment_review", "payment_pending", "awaiting_verification", "confirmed", "expired", "cancelled", "rejected", "refund_pending", "refunded"];
-const LABEL = { payment_review: "Payment under review", payment_pending: "Awaiting payment", awaiting_verification: "Awaiting verification", confirmed: "Confirmed", expired: "Expired", cancelled: "Cancelled", rejected: "Rejected", refund_pending: "Refund pending", refunded: "Refunded" };
+const B_STATUSES = ["payment_review", "slot_hold", "payment_pending", "awaiting_verification", "confirmed", "expired", "cancelled", "rejected", "refund_pending", "refunded"];
+const LABEL = { payment_review: "Payment under review", slot_hold: "Slot on hold (payment failed)", payment_pending: "Awaiting payment", awaiting_verification: "Awaiting verification", confirmed: "Confirmed", expired: "Expired", cancelled: "Cancelled", rejected: "Rejected", refund_pending: "Refund pending", refunded: "Refunded" };
+
+function MethodsCard() {
+  const [m, setM] = useState(null);
+  const load = useCallback(() => api.get("/payments/methods").then((r) => setM(r.data)).catch(() => {}), []);
+  useEffect(() => { load(); }, [load]);
+  const save = async (patch) => {
+    try { const cur = (await api.get("/admin/settings")).data; await api.put("/admin/settings", { ...cur, ...patch }); toast.success("Payment methods saved"); load(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  if (!m) return null;
+  const hook = `${window.location.origin}/api/payments/razorpay/webhook`;
+  const Row = ({ title, on, onChange, keys, note, testId }) => (
+    <div className="rounded-lg border bg-card p-4 text-sm" data-testid={testId}>
+      <div className="flex items-start justify-between gap-3"><p className="font-semibold">{title}</p><Switch checked={on} onCheckedChange={onChange} data-testid={`${testId}-switch`} /></div>
+      {keys !== undefined && <p className="mt-2">Keys: <b className={keys ? "text-[#3b6e44]" : "text-[#854d0e]"}>{keys ? "added" : "not added yet"}</b></p>}
+      <p className="mt-1 text-xs text-muted-foreground">{note}</p>
+    </div>
+  );
+  return (
+    <div className="mb-6" data-testid="payment-methods">
+      <p className="mb-2 text-sm font-semibold">Payment methods</p>
+      <div className="grid gap-3 md:grid-cols-3">
+        <Row title="Razorpay (UPI, cards, netbanking)" on={m.razorpay.switched_on} onChange={(v) => save({ razorpay_enabled: v })} keys={m.razorpay.configured} testId="pm-razorpay"
+          note={m.razorpay.configured ? `Auto-captures and confirms instantly. Webhook URL for Razorpay: ${hook}` : "Ready. Add your Razorpay Key ID, Key Secret and webhook secret (ask in the Emergent chat – they are stored securely), then switch it on."} />
+        <Row title="SBI ePay" on={m.sbi_epay.switched_on} onChange={(v) => save({ sbi_epay_enabled: v })} keys={m.sbi_epay.configured} testId="pm-sbi"
+          note="Ready for SBI's merchant ID, encryption key and payment/status URLs. It must be tested on SBI's test system before going live." />
+        <Row title="UPI / bank transfer (manual check)" on={m.manual} onChange={(v) => save({ manual_payment_enabled: v })} testId="pm-manual"
+          note="Riders upload a payment screenshot and finance verifies it here." />
+      </div>
+      {(m.razorpay.switched_on && !m.razorpay.configured) || (m.sbi_epay.switched_on && !m.sbi_epay.configured) ? <p className="mt-2 text-xs text-[#854d0e]">Switched-on methods stay hidden from riders until their keys are added.</p> : null}
+    </div>
+  );
+}
+
+function HeldActions({ b, act }) {
+  const [f, setF] = useState({ reference: "", amount: b.amount, hours: "", reason: "" });
+  const go = (action, msg) => act(() => api.post(`/admin/bookings/${b.id}/payment-admin`, { action, reason: f.reason, reference: f.reference,
+    amount: f.amount === "" ? null : Number(f.amount), hours: f.hours === "" ? null : Number(f.hours) }), msg);
+  return (
+    <div className="space-y-3 rounded-lg border border-[#f5c2c0] bg-[#fef2f2]/60 p-3" data-testid="held-actions">
+      <p className="font-semibold">{b.status === "slot_hold" ? "Payment failed – slot on hold" : b.status === "expired" ? "Payment window ended" : "Unpaid booking"}</p>
+      {b.hold_reason && <p className="text-xs text-muted-foreground">{b.hold_reason}</p>}
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Field label="Payment ref / UTR"><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} data-testid="held-ref" /></Field>
+        <Field label="Amount (₹)"><Input type="number" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} data-testid="held-amount" /></Field>
+        <Field label="New pay window (hours)"><Input type="number" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} placeholder="event default" data-testid="held-hours" /></Field>
+      </div>
+      <Field label="Reason / note (required)"><Input value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} data-testid="held-reason" /></Field>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => go("confirm", "Payment confirmed – passes issued")} data-testid="held-confirm">Confirm payment</Button>
+        <Button size="sm" variant="outline" onClick={() => go("reissue_payment", "Payment reissued – rider can pay again")} data-testid="held-reissue-payment">Reissue payment</Button>
+        <Button size="sm" variant="outline" onClick={() => go("reissue_slot", "Slot reissued and kept on hold")} data-testid="held-reissue-slot">Reissue slot (hold)</Button>
+        <Button size="sm" variant="ghost" onClick={() => go("edit", "Booking updated")} data-testid="held-edit">Save amount / window</Button>
+      </div>
+    </div>
+  );
+}
 
 function Proof({ path }) {
   const url = useFileUrl(path);
@@ -63,6 +120,7 @@ function BookingDialog({ id, onClose, onChanged }) {
             </div>
           </div>
         )}
+        {fin && ["slot_hold", "expired", "payment_pending", "cancelled"].includes(b.status) && <HeldActions b={b} act={act} />}
         {fin && ["confirmed", "refund_pending", "cancelled", "payment_review"].includes(b.status) && (
           <div className="space-y-3 rounded-lg border p-3">
             <p className="font-semibold">Refund</p>
@@ -88,6 +146,7 @@ function BookingDialog({ id, onClose, onChanged }) {
 }
 
 export default function AdminPayments() {
+  const { user } = useAuth();
   const { eventId } = useAdmin();
   const [status, setStatus] = useState("payment_review");
   const [q, setQ] = useState("");
@@ -100,7 +159,8 @@ export default function AdminPayments() {
   useEffect(() => { load(); }, [load]);
   return (
     <div>
-      <PageHeader title="Payments" sub="Verify UPI / bank transfer proofs against your bank statement." />
+      <PageHeader title="Payments" sub="Online payments confirm automatically. Verify UPI / bank proofs and sort out failed payments here." />
+      {hasRole(user, "registration_admin", "finance_admin") && <MethodsCard />}
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input className="pl-9" placeholder="Search booking ref, UTR or name" value={q} onChange={(e) => setQ(e.target.value)} data-testid="pay-search" /></div>

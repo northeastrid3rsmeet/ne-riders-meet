@@ -14,6 +14,7 @@ from routes_admin import router as admin_router
 from routes_community import router as community_router
 from routes_extras import router as extras_router
 from routes_nerm2 import router as nerm2_router
+from routes_pay import router as pay_router
 from notify_mail import resume_queued
 from storage import APP_NAME, put_object
 from routes_public import router as public_router
@@ -22,6 +23,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 INDEXES: dict[str, list[IndexModel]] = {
+    "pay_orders": [IndexModel([("order_id", ASCENDING), ("provider", ASCENDING)], name="order_provider", unique=True),
+                   IndexModel([("booking_id", ASCENDING)], name="booking")],
+    "pay_events": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "users": [IndexModel([("id", ASCENDING)], name="id", unique=True),
               IndexModel([("email", ASCENDING)], name="email", unique=True),
               IndexModel([("rider_code", ASCENDING)], name="rider_code", unique=True),
@@ -204,6 +208,7 @@ app.include_router(public_router)
 app.include_router(community_router)
 app.include_router(extras_router)
 app.include_router(nerm2_router)
+app.include_router(pay_router)
 app.include_router(admin_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])
@@ -239,8 +244,7 @@ async def add_india_states():
 
 
 async def migrate_rider_codes():
-    async for u in db.users.find({"$or": [{"rider_code": {"$regex": r"^NERM-\d{6}$"}},
-                                          {"rider_code": {"$regex": r"^NERM-XX-"}, "country": {"$nin": [None, "", "India"]}}]}, {"_id": 0}):
+    async for u in db.users.find({"rider_code": {"$not": {"$regex": r"^NERM-[A-Z]{2}\d{2}-[A-Z0-9]{5}$"}}}, {"_id": 0}):
         try:
             await refresh_rider_code(u)
         except Exception as exc:

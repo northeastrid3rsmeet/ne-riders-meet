@@ -16,9 +16,6 @@ def profile_missing(u: dict) -> list[str]:
     missing = [label for key, label in REQUIRED_PROFILE.items() if not u.get(key)]
     if not u.get("emergency_contacts"):
         missing.append("Emergency number")
-    if (u.get("country_code") or "IN").upper() == "IN" and (u.get("country") or "India").strip().lower() == "india" \
-            and str(u.get("district_code") or "00") == "00":
-        missing.append("District RTO code")
     return missing
 
 

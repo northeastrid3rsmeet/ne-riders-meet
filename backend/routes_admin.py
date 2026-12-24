@@ -434,7 +434,7 @@ async def set_quota(event_id: str, body: dict, user=Depends(REG_ADMIN)):
 
 # ---------- clubs / states / editions ----------
 CLUB_FIELDS = ["cover_path", "whatsapp", "code", "name", "state_id", "club_type", "status", "city", "description", "logo_path", "contact_name",
-               "contact_phone", "founded_year", "parent_near_club_id"]
+               "contact_phone", "founded_year", "parent_near_club_id", "email", "president_name"]
 
 
 @router.post("/clubs")
@@ -612,7 +612,7 @@ SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about
                    "contact_phone", "whatsapp", "facebook", "instagram", "youtube", "logo_url", "hero_image_url",
                    "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title",
                    "seo_title", "seo_description", "seo_keywords", "app_short_name", "email_from_name", "email_reply_to",
-                   "home_video_url", "home_video_path", "home_video_title", "email_order", "sbi_epay_enabled",
+                   "home_video_url", "home_video_path", "home_video_title", "email_order", "sbi_epay_enabled", "razorpay_enabled", "manual_payment_enabled", "site_url",
                    "theme_preset", "theme_primary", "theme_highlight", "theme_dark", "theme_green", "theme_background", "help_title", "help_subtitle"]
 
 

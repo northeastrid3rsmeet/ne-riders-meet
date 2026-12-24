@@ -7,12 +7,10 @@ import { Input } from "@/components/ui/input";
 
 export function SendingSetup() {
   const [s, setS] = useState(null);
-  const [sbi, setSbi] = useState(null);
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     api.get("/admin/email/status").then((r) => setS(r.data)).catch(() => {});
-    api.get("/payments/sbi-epay/status").then((r) => setSbi(r.data)).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
   const save = async (patch) => {
@@ -39,12 +37,25 @@ export function SendingSetup() {
         <div className="mt-3 flex gap-2"><Input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Send a test email to…" data-testid="setup-test-to" />
           <Button onClick={test} disabled={!to || busy} data-testid="setup-test-send">Send test</Button></div>
       </div>
-      {sbi && <div className="rounded-lg border bg-card p-4 text-sm" data-testid="sbi-setup">
-        <p className="font-semibold">Instant online payment (SBI ePay)</p>
-        <p className="mt-2">Bank credentials: <b>{sbi.configured ? "saved" : "waiting for SBI"}</b></p>
-        <p className="mt-1 text-xs text-muted-foreground">Ready in the app. Once SBI gives the merchant ID and keys, they are added securely and the payment button is switched on here.</p>
-        <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={sbi.enabled} onChange={(e) => save({ sbi_epay_enabled: e.target.checked })} data-testid="sbi-enabled" />Show "Pay online (SBI ePay)" to riders</label>
-      </div>}
+    </div>
+  );
+}
+
+function BulkLogins({ reload }) {
+  const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState(null);
+  const run = async () => {
+    if (!window.confirm("Create email-code logins for every active NEAR club that has a club email, and send each a welcome email?")) return;
+    setBusy(true);
+    try { const r = (await api.post("/admin/club-logins/bulk", {})).data; setRows(r.rows); toast.success(`${r.created} new club logins created`); reload(); }
+    catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-4 rounded-lg border bg-card p-4 text-sm" data-testid="bulk-logins">
+      <p className="font-semibold">Bulk logins for all NEAR clubs</p>
+      <p className="text-xs text-muted-foreground">Uses each NEAR club's email and president name (set them in Clubs & states, or import them from Excel). Non-NEAR clubs are skipped. Each new admin gets a welcome email from the NERM Gmail.</p>
+      <Button className="mt-3" onClick={run} disabled={busy} data-testid="bulk-logins-run">{busy ? "Creating…" : "Create logins for all NEAR clubs"}</Button>
+      {rows && <div className="mt-3 max-h-60 divide-y overflow-y-auto rounded-md border" data-testid="bulk-logins-result">{rows.map((r) => <p key={r.club} className="px-3 py-1.5"><b>{r.club}</b> <span className="text-muted-foreground">{r.email || "no email"} – {r.result}</span></p>)}</div>}
     </div>
   );
 }
@@ -53,7 +64,7 @@ function CreateLogin({ clubs, reload }) {
   const [f, setF] = useState({ club_id: "", name: "", email: "", phone: "" });
   const submit = async (e) => {
     e.preventDefault();
-    try { await api.post("/admin/club-logins", f); toast.success("Club login created – they can sign in with an email code"); setF({ club_id: "", name: "", email: "", phone: "" }); reload(); }
+    try { await api.post("/admin/club-logins", f); toast.success("Club login created – welcome email sent"); setF({ club_id: "", name: "", email: "", phone: "" }); reload(); }
     catch (err) { toast.error(errMsg(err)); }
   };
   return (
@@ -78,6 +89,7 @@ export default function AdminClubLogins() {
     <div>
       <PageHeader title="NEAR club logins" sub="Create logins for NEAR affiliated club admins. They sign in with a code sent to their email, register members in bulk and approve join requests." />
       <CreateLogin clubs={clubs} reload={load} />
+      <BulkLogins reload={load} />
       <div className="mt-4 space-y-2" data-testid="club-login-list">
         {logins.map((u) => <div key={u.id} className="rounded-lg border bg-card p-3 text-sm"><b>{u.name}</b> · {u.email}{u.phone ? ` · ${u.phone}` : ""} <span className="text-muted-foreground">— {(u.club_scope || []).map(name).join(", ")}</span></div>)}
       </div>

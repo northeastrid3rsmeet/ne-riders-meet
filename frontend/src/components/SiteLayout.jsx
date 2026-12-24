@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell as BellIcon, Bike, CalendarDays, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, Radar, Route, ScanLine, Ticket, User, Users } from "lucide-react";
+import { Bell as BellIcon, Bike, CalendarDays, Facebook, HelpCircle, Home, IdCard, Instagram, LayoutDashboard, LifeBuoy, LogOut, Mail, MapPin, Menu, MessageCircle, Phone, Radar, Route, ScanLine, Ticket, User, Users, Youtube } from "lucide-react";
 import { MySos, SosFab } from "@/components/RiderTools";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Logo } from "@/components/common";
@@ -9,7 +9,7 @@ import { Sheet, SheetClose, SheetContent, SheetTrigger } from "@/components/ui/s
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { api, hasRole } from "@/lib/api";
+import { api, fmtDate, hasRole, publicFile } from "@/lib/api";
 
 const links = (user) => [
   { to: "/", label: "Home", icon: Home, end: true },
@@ -146,36 +146,54 @@ function BottomNav() {
 export function Footer() {
   const { site } = useAuth();
   const s = site?.settings || {};
+  const ev = site?.event;
+  const social = [[s.facebook, Facebook, "Facebook"], [s.instagram, Instagram, "Instagram"], [s.youtube, Youtube, "YouTube"],
+    [s.whatsapp && `https://wa.me/${s.whatsapp.replace(/\D/g, "")}`, MessageCircle, "WhatsApp"]].filter(([u]) => u);
+  const links = [["/register", "Register for NERM"], ["/rides", "Club rides"], ["/clubs", "Clubs directory"], ["/register-club", "Register your club"], ["/help", "Help & FAQs"]];
   return (
-    <footer className="mt-10">
+    <footer className="mt-12" data-testid="site-footer">
+      {ev && <div className="mx-auto max-w-3xl px-4">
+        <div className="relative -mb-10 flex flex-col items-start gap-4 overflow-hidden rounded-2xl bg-primary p-6 text-primary-foreground shadow-xl sm:flex-row sm:items-center" data-testid="footer-cta">
+          {ev.host_logo_path && <img src={publicFile(ev.host_logo_path)} alt="" className="h-14 w-14 rounded-full bg-white object-contain p-1" />}
+          <div className="flex-1"><p className="font-display text-2xl font-bold leading-tight">Ride into {ev.title}</p>
+            <p className="text-sm opacity-90">{[ev.venue, ev.start_date && fmtDate(ev.start_date), ev.host_club && `Hosted by ${ev.host_club}`].filter(Boolean).join(" · ")}</p></div>
+          <Link to="/register" className="rounded-full bg-[var(--mustard)] px-5 py-2.5 text-sm font-bold text-[var(--chocolate)] transition-transform hover:scale-105" data-testid="footer-register">Register now</Link>
+        </div>
+      </div>}
       <div className="tribal-band" />
       <div className="tribal-pattern text-[#f4e7d3]">
-        <div className="mx-auto grid max-w-3xl gap-8 px-6 py-10 sm:grid-cols-3">
+        <div className={`mx-auto grid max-w-3xl gap-8 px-6 pb-8 sm:grid-cols-2 ${ev ? "pt-16" : "pt-10"}`}>
           <div>
-            <p className="font-display text-xl font-bold text-[var(--mustard)]">{s.site_name || "North East Riders Meet"}</p>
-            <p className="mt-2 text-sm italic opacity-80">“{s.tagline || "When we meet, we Grow"}”</p>
-          </div>
-          <div className="text-sm">
-            <p className="mb-2 font-semibold text-[var(--mustard)]">Quick links</p>
-            <div className="flex flex-col gap-1 opacity-90">
-              <Link to="/register" className="hover:underline">Register for NERM</Link>
-              <Link to="/help" className="hover:underline">Help & FAQs</Link>
-              <Link to="/clubs" className="hover:underline">Clubs directory</Link>
+            <div className="flex items-center gap-3">
+              {s.logo_url && <span className="rounded-lg bg-white p-1"><img src={s.logo_url} alt="" className="h-12 w-auto" /></span>}
+              <p className="font-display text-xl font-bold leading-tight text-[var(--mustard)]">{s.site_name || "North East Riders Meet"}</p>
             </div>
+            <p className="mt-3 text-sm italic opacity-80">“{s.tagline || "When we meet, we Grow"}”</p>
+            <p className="mt-2 text-xs opacity-70">The annual meet of riding clubs across the eight states of North East India.</p>
+            {social.length > 0 && <div className="mt-4 flex gap-2">{social.map(([u, Icon, l]) => (
+              <a key={l} href={u} target="_blank" rel="noreferrer" aria-label={l} className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/5 transition-colors hover:bg-[var(--mustard)] hover:text-[var(--chocolate)]" data-testid={`footer-social-${l.toLowerCase()}`}><Icon className="h-4 w-4" /></a>))}</div>}
           </div>
-          <div className="text-sm">
-            <p className="mb-2 font-semibold text-[var(--mustard)]">Contact</p>
-            <div className="flex flex-col gap-1 opacity-90">
-              {s.contact_email && <a href={`mailto:${s.contact_email}`}>{s.contact_email}</a>}
-              {s.contact_phone && <span>{s.contact_phone}</span>}
-              {s.whatsapp && <a href={`https://wa.me/${s.whatsapp.replace(/\D/g, "")}`}>WhatsApp</a>}
-              {s.facebook && <a href={s.facebook} target="_blank" rel="noreferrer">Facebook</a>}
-              {s.instagram && <a href={s.instagram} target="_blank" rel="noreferrer">Instagram</a>}
-              {s.youtube && <a href={s.youtube} target="_blank" rel="noreferrer">YouTube</a>}
+          <div className="grid grid-cols-2 gap-6 text-sm">
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-[var(--mustard)]">Explore</p>
+              <div className="flex flex-col gap-1.5 opacity-90">{links.map(([to, l]) => <Link key={to} to={to} className="transition-colors hover:text-[var(--mustard)]">{l}</Link>)}</div>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-[var(--mustard)]">Contact</p>
+              <div className="flex flex-col gap-1.5 opacity-90">
+                {s.contact_email && <a href={`mailto:${s.contact_email}`} className="flex items-center gap-1.5 break-all hover:text-[var(--mustard)]"><Mail className="h-3.5 w-3.5 shrink-0" />{s.contact_email}</a>}
+                {s.contact_phone && <a href={`tel:${s.contact_phone}`} className="flex items-center gap-1.5 hover:text-[var(--mustard)]"><Phone className="h-3.5 w-3.5" />{s.contact_phone}</a>}
+                {ev?.venue && <span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 shrink-0" />{ev.venue}</span>}
+              </div>
             </div>
           </div>
         </div>
-        <p className="border-t border-white/10 py-4 text-center text-xs opacity-70">© {new Date().getFullYear()} {s.footer_text || "North East Riders Meet"}</p>
+        <div className="border-t border-white/10">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-6 py-4 text-xs opacity-70">
+            <span>© {new Date().getFullYear()} {s.footer_text || "North East Riders Meet"}</span>
+            <span>Ride safe · Ride together</span>
+          </div>
+        </div>
       </div>
     </footer>
   );

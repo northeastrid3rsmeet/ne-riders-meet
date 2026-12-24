@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -130,7 +131,7 @@ def paging(page: int = Query(1, ge=1), size: int = Query(25, ge=1, le=200)):
     return {"skip": (page - 1) * size, "limit": size, "page": page, "size": size}
 
 
-# ---------- rider IDs: NERM-<state/country>-<district>-<5 random> ----------
+# ---------- rider IDs: NERM-<first 4 of DL, e.g. TR01>-<5 random> ----------
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -147,11 +148,13 @@ async def rider_prefix(u: dict) -> str:
         except LookupError:
             cc = ""
     if cc and cc != "IN":
-        return f"NERM-{cc}-00"
+        return f"NERM-{cc}00"
+    dl = re.sub(r"[^A-Za-z0-9]", "", u.get("dl_number") or "").upper()
+    if re.fullmatch(r"[A-Z]{2}\d{2}", dl[:4]):
+        return f"NERM-{dl[:4]}"
     st = await db.states.find_one({"id": u.get("state_id")}, {"_id": 0, "code": 1}) if u.get("state_id") else None
     region = st["code"] if st and st.get("code") not in (None, "", "OT") else "XX"
-    dist = u.get("district_code") if str(u.get("district_code") or "").isdigit() and len(str(u.get("district_code"))) == 2 else "00"
-    return f"NERM-{region}-{dist}"
+    return f"NERM-{region}00"
 
 
 async def new_rider_code(u: dict, suffix: str | None = None) -> str:
@@ -170,7 +173,7 @@ async def refresh_rider_code(u: dict) -> dict:
     if old.startswith(await rider_prefix(u) + "-"):
         return u
     parts = old.split("-")
-    keep = parts[-1] if len(parts) == 4 and len(parts[-1]) == 5 else None
+    keep = parts[-1] if len(parts) in (3, 4) and len(parts[-1]) == 5 else None
     code = await new_rider_code(u, keep)
     await db.users.update_one({"id": u["id"]}, {"$set": {"rider_code": code}, **({"$addToSet": {"legacy_codes": old}} if old else {})})
     await db.registrations.update_many({"rider_id": u["id"]}, {"$set": {"rider_code": code}})

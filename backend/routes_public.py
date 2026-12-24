@@ -126,7 +126,8 @@ async def register(body: RegisterIn):
     state = await db.states.find_one({"id": body.state_id}, {"_id": 0, "id": 1}) if body.state_id else None
     await check_code("signup", email, body.email_code)
     cc = body.country_code.upper()
-    region = {"country_code": cc, "state_id": state["id"] if state else None, "district_code": body.district_code if cc == "IN" else "00"}
+    region = {"country_code": cc, "state_id": state["id"] if state else None, "district_code": body.district_code if cc == "IN" else "00",
+              "dl_number": body.dl_number}
     code = await new_rider_code(region)
     user = {"id": new_id(), "rider_code": code, "email": email, "name": body.name.strip(), "phone": body.phone.strip(), **region,
             "district": body.district.strip() if cc == "IN" else "",
@@ -248,7 +249,7 @@ async def apply_profile(target: dict, body: ProfileIn, actor: dict):
         data["country_code"] = data["country_code"].upper()
     data["updated_at"] = now_iso()
     await db.users.update_one({"id": target["id"]}, {"$set": data})
-    if {"country_code", "state_id", "district_code"} & data.keys():
+    if {"country_code", "state_id", "district_code", "dl_number"} & data.keys():
         await refresh_rider_code(await db.users.find_one({"id": target["id"]}, {"_id": 0}))
     await audit(actor, "profile.updated", "user", target["id"], after={k: v for k, v in data.items()
                                                                        if k not in ("emergency_contacts",)})
@@ -600,6 +601,8 @@ async def submit_payment(booking_id: str, body: PaymentIn, user=Depends(current_
         raise HTTPException(404, "Booking not found")
     if b["status"] != "payment_pending":
         raise HTTPException(400, "This booking is not waiting for payment")
+    if (await db.settings.find_one({"id": "site"}, {"_id": 0, "manual_payment_enabled": 1}) or {}).get("manual_payment_enabled") is False:
+        raise HTTPException(400, "UPI / bank transfer is switched off. Please pay online.")
     if not re.fullmatch(r"[A-Za-z0-9]+", body.utr.strip()):
         raise HTTPException(400, "UTR / reference should contain only letters and numbers")
     if await db.bookings.find_one({"payment.utr": body.utr.strip().upper(), "id": {"$ne": booking_id}}):
