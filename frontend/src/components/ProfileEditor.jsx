@@ -68,7 +68,7 @@ export default function ProfileEditor({ profile, onSave, showConsent = true, adm
         name: f.name, phone: f.phone, dob: f.dob || "", gender: f.gender || "", blood_group: f.blood_group || "",
         address: f.address || "", city: f.city || "", pincode: f.pincode || "", state_id: f.state_id || "",
         club_id: f.club_id || "", membership_ref: f.membership_ref || "", tshirt_size: f.tshirt_size || "", bio: f.bio || "",
-        emergency_contacts: f.emergency_contacts || [], motorcycles: f.motorcycles || [],
+        emergency_contacts: f.emergency_contacts || [], motorcycles: f.motorcycles || [], dl_number: f.dl_number || "", country: f.country || "India",
         ...(showConsent ? { consent_accepted: !!f.consent_accepted } : {}),
       });
       toast.success("Profile saved");
@@ -84,6 +84,8 @@ export default function ProfileEditor({ profile, onSave, showConsent = true, adm
           options={["Male", "Female", "Other", "Prefer not to say"].map((v) => ({ value: v, label: v }))} /></Field>
         <Field label="Blood group"><Pick value={f.blood_group} onChange={set("blood_group")} placeholder="Select" testId="pf-blood"
           options={BLOOD.map((v) => ({ value: v, label: v }))} /></Field>
+        <Field label="Driving licence number"><Input value={f.dl_number || ""} onChange={(e) => setF({ ...f, dl_number: e.target.value.toUpperCase() })} data-testid="pf-dl" /></Field>
+        <Field label="Country (International riders: your coordinator approves you)"><Input value={f.country || "India"} onChange={set("country")} data-testid="pf-country" /></Field>
         <Field label="T-shirt size"><Pick value={f.tshirt_size} onChange={set("tshirt_size")} placeholder="Select" testId="pf-tshirt"
           options={TSHIRT.map((v) => ({ value: v, label: v }))} /></Field>
         <Field label="State"><Pick value={f.state_id} onChange={set("state_id")} placeholder="Select state" testId="pf-state"

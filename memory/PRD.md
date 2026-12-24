@@ -60,5 +60,15 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Backlog (iteration 8): bounce tracking for backup sends/legacy alerts, tie bounces to a specific SOS message, monitor speed during slow Gmail, re-approval email after rejection, resend history, outbox auto-refresh & amount in pay email, indexes for email_log id/created_at.
 
 
+## 2026-12-24 (round 8 – big change round)
+- Private data: uploads stored in MongoDB (storage.py file_blobs, 8MB parts; legacy files migrated on read + startup task; site logo copied in). Emails only via NERM Gmail: connected Gmail (connector) or Gmail app password (SMTP, GMAIL_SMTP_USER + GMAIL_APP_PASSWORD secret), order switch in Admin > Email outbox; no platform fallback.
+- BOBMC-style app shell on all sizes (top bar + bottom tabs Home/Rides/NERM/Clubs/Profile), event card + live slot board (/api/events/{id}/live-slots, phase capacity).
+- Signup collects photo, DL number, emergency number, blood group, state; required profile fields updated; profile editor has DL number + country.
+- Register your club (/register-club) -> approvals by NEAR club admins or super admin (/club-approvals); NEAR club logins created in Admin > NEAR club logins, OTP email login (SMS not yet – needs provider).
+- Categories: club / solo (approved by super admin + host club, event host_club_id; 2027 host Intrepidus Leones Tripura) / international (coordinator role with country_scope).
+- Pass shows photo, NERM ID + reg code, blood group, club. SBI ePay prepared only (status/toggle, start returns 503) – MOCKED until SBI credentials/docs.
+- Open (iteration 9): coordinator registration list access, phase capacity enforcement + zero-capacity display, NEAR-only club approval rules & affiliation value for new clubs, hide pending applications from other staff, OTP-only enforcement for club admins, signup photo failure handling, international-over-club routing, state staff scope for solo/international, photo bytes on deletion, SMTP refusal tracking.
+
+
 
 

@@ -572,6 +572,9 @@ class AccessIn(BaseModel):
     status: str = "active"
     email: str | None = None
     country_scope: list[str] = []
+
+
+@router.put("/users/{uid}/access")
 async def set_access(uid: str, body: AccessIn, user=Depends(require())):
     if any(r not in ROLES for r in body.roles):
         raise HTTPException(400, "Unknown role")

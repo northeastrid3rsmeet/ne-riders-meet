@@ -213,6 +213,10 @@ async def startup():
     await seed()
     await ensure_indexes()
     await migrate_logo()
+    host = await db.clubs.find_one({"name": {"$regex": "^Intrepidus Leones Tripura$", "$options": "i"}}, {"_id": 0, "id": 1, "name": 1})
+    if host:
+        await db.events.update_many({"title": {"$regex": "2027"}, "host_club_id": {"$in": [None, ""]}},
+                                    {"$set": {"host_club_id": host["id"], "host_club": host["name"]}})
     app.state.files_task = asyncio.create_task(migrate_files())
     app.state.resume_task = asyncio.create_task(resume_queued())
 
