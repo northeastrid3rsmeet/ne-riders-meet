@@ -17,7 +17,7 @@ REG_ADMIN = require("registration_admin")
 FIN_ADMIN = require("finance_admin")
 REPORTERS = require("registration_admin", "finance_admin", "auditor")
 REVIEWERS = require("registration_admin", "state_spoc", "club_moderator", "coordinator")
-READERS = require("registration_admin", "state_spoc", "club_moderator", "finance_admin", "auditor")
+READERS = require("registration_admin", "state_spoc", "club_moderator", "coordinator", "finance_admin", "auditor")
 
 
 def write_scope(user: dict) -> dict:
@@ -34,7 +34,7 @@ def scope_filter(user: dict) -> dict:
         ors.append({"club_id": {"$in": user["club_scope"]}})
         ors.append({"category": "solo", "approver_club_id": {"$in": user["club_scope"]}})
     if "coordinator" in user.get("roles", []) and user.get("country_scope"):
-        ors.append({"category": "international", "country": {"$in": user["country_scope"]}})
+        ors.append({"category": "international", "country": {"$in": [re.compile(f"^{re.escape(c.strip())}$", re.I) for c in user["country_scope"]]}})
     if "state_spoc" in user.get("roles", []) and user.get("state_scope"):
         ors.append({"state_id": {"$in": user["state_scope"]}})
     if not ors:
@@ -140,6 +140,9 @@ async def decide(reg_id: str, body: DecisionIn, user=Depends(REVIEWERS)):
         raise HTTPException(400, "This registration is not awaiting verification")
     if r["rider_id"] == user["id"] and not has_role(user, "registration_admin"):
         raise HTTPException(403, "You cannot verify your own registration")
+    if r.get("category") == "international" and not has_role(user, "registration_admin") and \
+            (r.get("country") or "").lower() not in [c.strip().lower() for c in (user.get("country_scope") or []) if "coordinator" in user.get("roles", [])]:
+        raise HTTPException(403, "International riders are approved by their Country/District coordinator")
     if body.decision != "approve" and not body.remarks.strip():
         raise HTTPException(400, "Please add remarks for the rider")
     new = {"approve": "VERIFIED", "needs_info": "NEEDS_INFORMATION", "reject": "REJECTED"}[body.decision]
@@ -609,7 +612,8 @@ SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about
                    "contact_phone", "whatsapp", "facebook", "instagram", "youtube", "logo_url", "hero_image_url",
                    "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title",
                    "seo_title", "seo_description", "seo_keywords", "app_short_name", "email_from_name", "email_reply_to",
-                   "home_video_url", "home_video_path", "home_video_title", "email_order", "sbi_epay_enabled"]
+                   "home_video_url", "home_video_path", "home_video_title", "email_order", "sbi_epay_enabled",
+                   "theme_preset", "theme_primary", "theme_highlight", "theme_dark", "theme_green", "theme_background", "help_title", "help_subtitle"]
 
 
 @router.get("/settings")
@@ -620,12 +624,15 @@ async def get_settings(user=Depends(REG_ADMIN)):
 @router.put("/settings")
 async def put_settings(body: dict, user=Depends(REG_ADMIN)):
     upd = pick(body, SETTINGS_FIELDS)
+    for k in ("theme_primary", "theme_highlight", "theme_dark", "theme_green", "theme_background"):
+        if upd.get(k) and not re.match(r"^#[0-9a-fA-F]{6}$", str(upd[k])):
+            raise HTTPException(400, "Colours must look like #b3121b")
     await db.settings.update_one({"id": "site"}, {"$set": upd}, upsert=True)
     await audit(user, "settings.updated", "settings", "site", after=upd)
     return await db.settings.find_one({"id": "site"}, P)
 
 
-HELP_FIELDS = ["title", "slug", "category", "summary", "body", "sort", "published", "is_faq"]
+HELP_FIELDS = ["title", "slug", "category", "summary", "body", "sort", "published", "is_faq", "video_url", "video_path"]
 
 
 @router.get("/help")

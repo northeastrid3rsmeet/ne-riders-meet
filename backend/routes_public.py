@@ -19,6 +19,7 @@ from logic import (ACTIVE_REG, ATTENDED, eligible_phase, event_or_404, expire_ov
 from pymongo.errors import DuplicateKeyError
 from storage import APP_NAME, MIME_TYPES, get_object, put_object
 from notify_mail import registration_verified
+from email_codes import check_code, send_code
 
 router = APIRouter(prefix="/api")
 CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -71,14 +72,25 @@ async def check_captcha(cid: str, answer: str):
 
 
 # ---------- auth ----------
+class SignupCodeIn(BaseModel):
+    email: EmailStr
+    captcha_id: str
+    captcha_answer: str
+
+
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     email: EmailStr
     phone: str = Field(min_length=7, max_length=20)
     password: str = Field(min_length=8, max_length=100)
-    captcha_id: str
-    captcha_answer: str
+    email_code: str = Field(pattern=r"^\d{6}$")
     admin_setup_code: str | None = None
+    club_id: str | None = None
+    dl_number: str = Field(default="", max_length=30)
+    blood_group: str = Field(default="", max_length=4)
+    state_id: str | None = None
+    emergency: str = Field(default="", max_length=20)
+    country: str = Field(default="India", max_length=60)
 
 
 class LoginIn(BaseModel):
@@ -88,19 +100,37 @@ class LoginIn(BaseModel):
     captcha_answer: str
 
 
+@router.post("/auth/signup/code")
+async def signup_code(body: SignupCodeIn):
+    await check_captcha(body.captcha_id, body.captcha_answer)
+    email = body.email.lower()
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(400, "An account with this email already exists. Please log in.")
+    await send_code("signup", email, "Confirm your NERM account", "Enter this code on the NERM sign-up page to confirm your email and create your rider profile.")
+    return {"ok": True, "message": f"We emailed a 6-digit code to {email}"}
+
+
 @router.post("/auth/register")
 async def register(body: RegisterIn):
-    await check_captcha(body.captcha_id, body.captcha_answer)
     email = body.email.lower()
     if await db.users.find_one({"email": email}):
         raise HTTPException(400, "An account with this email already exists. Please log in.")
     if email in SUPER_ADMIN_EMAILS and (body.admin_setup_code or "").strip() != os.environ.get("SUPER_ADMIN_SETUP_CODE", "\0"):
         raise HTTPException(403, "This email is reserved for the NERM super admin. Enter the admin setup code to create it.")
+    club = await db.clubs.find_one({"id": body.club_id, "status": "active"}, {"_id": 0, "id": 1}) if body.club_id else None
+    if body.club_id and not club:
+        raise HTTPException(400, "Selected club is not available")
+    state = await db.states.find_one({"id": body.state_id}, {"_id": 0, "id": 1}) if body.state_id else None
+    await check_code("signup", email, body.email_code)
     code = f"NERM-{await next_seq('rider'):06d}"
     user = {"id": new_id(), "rider_code": code, "email": email, "name": body.name.strip(), "phone": body.phone.strip(),
             "password_hash": hash_pw(body.password), "roles": ["super_admin"] if email in SUPER_ADMIN_EMAILS else [],
-            "state_scope": [], "club_scope": [], "status": "active", "club_status": "none",
-            "emergency_contacts": [], "motorcycles": [], "attended_years": [], "created_at": now_iso()}
+            "state_scope": [], "club_scope": [], "status": "active", "email_verified": True,
+            "club_status": "pending" if club else "none", "club_id": club["id"] if club else None,
+            "join_requested_at": now_iso() if club else None, "dl_number": body.dl_number.strip().upper(),
+            "blood_group": body.blood_group, "state_id": state["id"] if state else None, "country": body.country.strip() or "India",
+            "emergency_contacts": [{"id": new_id(), "name": "Emergency contact", "phone": body.emergency.strip(), "relation": ""}] if body.emergency.strip() else [],
+            "motorcycles": [], "attended_years": [], "created_at": now_iso()}
     await db.users.insert_one(user.copy())
     await audit(user, "user.registered", "user", user["id"])
     return {"token": make_token(user), "user": public_user(user)}
@@ -403,6 +433,8 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     phases = await db.phases.find({"event_id": event_id}, {"_id": 0}).to_list(20)
     pk_used = await usage(event_id, "package_id")
     club_used = await usage(event_id, "club_id")
+    phase_used = await usage(event_id, "phase_id")
+    phase_cap = {p["id"]: int(p["capacity"]) for p in phases if has_cap(p.get("capacity"))}
     quotas = {q["club_id"]: q["quota"] for q in await db.quotas.find({"event_id": event_id}, {"_id": 0}).to_list(500)}
     total_used = sum(pk_used.values())
     if has_cap(ev.get("capacity")) and total_used + len(codes) > int(ev["capacity"]):
@@ -432,9 +464,15 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
             if club_used.get(rclub["id"], 0) + 1 > int(quotas[rclub["id"]]):
                 raise HTTPException(400, f"{rclub['name']} has used its full quota of {quotas[rclub['id']]} slots")
             club_used[rclub["id"]] = club_used.get(rclub["id"], 0) + 1
-        phase = eligible_phase(phases, rclub)
+        full = {pid for pid, cap in phase_cap.items() if phase_used.get(pid, 0) >= cap}
+        phase = eligible_phase(phases, rclub, full)
         if phase is None:
+            open_phase = eligible_phase(phases, rclub)
+            if open_phase:
+                raise HTTPException(400, f"{open_phase['name']} is sold out – no slots left for {rider['name']}'s affiliation")
             raise HTTPException(400, f"No registration phase is currently open for {rider['name']}'s affiliation")
+        if phase.get("id"):
+            phase_used[phase["id"]] = phase_used.get(phase["id"], 0) + 1
         prepared.append((rider, pkg, rclub, phase))
 
     booking_id = new_id()
@@ -450,9 +488,9 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     await db.bookings.insert_one(booking.copy())
     try:
         for rid, (rider, pkg, rclub, phase) in zip(reg_ids, prepared):
-            auto_ok = (not need_verify) or (club is not None)
             country = (rider.get("country") or "India").strip()
-            category = "club" if rclub else ("international" if country.lower() != "india" else "solo")
+            category = "international" if country.lower() != "india" else ("club" if rclub else "solo")
+            auto_ok = (not need_verify) or (club is not None and category != "international")
             await db.registrations.insert_one({
                 "category": category, "country": country,
                 "approver_club_id": ev.get("host_club_id") if category == "solo" else None,
@@ -464,13 +502,16 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
                 "club_id": rclub["id"] if rclub else None, "club_name": rclub["name"] if rclub else None,
                 "club_type": rclub.get("club_type") if rclub else None, "state_id": rider.get("state_id"),
                 "status": "VERIFIED" if auto_ok else "PENDING_VERIFICATION",
-                "verification": {"by": user["name"], "at": now_iso(), "decision": "vouched", "remarks": "Club booking"} if club else None,
+                "verification": {"by": user["name"], "at": now_iso(), "decision": "vouched", "remarks": "Club booking"} if club and category != "international" else None,
                 "created_at": now_iso(), "updated_at": now_iso()})
         used_now = await usage(event_id, "package_id")
         over = [p for p in packages.values() if has_cap(p.get("capacity")) and used_now.get(p["id"], 0) > int(p["capacity"])]
         for cid_ in {p[2]["id"] for p in prepared if p[2] and p[2]["id"] in quotas}:
             if await db.registrations.count_documents({"event_id": event_id, "club_id": cid_, "status": {"$in": ACTIVE_REG}}) > int(quotas[cid_]):
                 raise HTTPException(400, "Your club's quota was just used up by another booking. Please check again.")
+        phase_now = await usage(event_id, "phase_id")
+        if any(phase_now.get(pid, 0) > cap for pid, cap in phase_cap.items()):
+            raise HTTPException(400, "That phase just sold out. Please check the live board.")
         if over or (has_cap(ev.get("capacity")) and sum(used_now.values()) > int(ev["capacity"])):
             raise HTTPException(400, "Those slots were just taken by someone else. Please choose again.")
     except Exception as exc:

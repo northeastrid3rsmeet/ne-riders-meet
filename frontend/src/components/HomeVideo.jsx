@@ -19,6 +19,13 @@ function Player({ s, bg }) {
     : <video src={src} autoPlay controls playsInline className="aspect-video w-full bg-black" data-testid="home-video-player" />;
 }
 
+export function HelpVideo({ url, path, title }) {
+  const id = youtubeId(url || "");
+  if (id) return <iframe src={`https://www.youtube.com/embed/${id}?rel=0&modestbranding=1`} title={title || "Guide video"} allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen className="aspect-video w-full rounded-lg border-0" data-testid="help-video-youtube" />;
+  if (path) return <video src={`${API}/home-video?v=${encodeURIComponent(path)}`} controls playsInline preload="metadata" className="aspect-video w-full rounded-lg bg-black" data-testid="help-video-file" />;
+  return null;
+}
+
 export function HomeVideo({ s }) {
   const [open, setOpen] = useState(false);
   if (!youtubeId(s.home_video_url) && !s.home_video_path) return null;

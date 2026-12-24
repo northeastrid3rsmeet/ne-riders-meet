@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { Bell as BellIcon, Bike, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, Radar, Route, ScanLine, Ticket, User, Users } from "lucide-react";
+import { Bell as BellIcon, Bike, CalendarDays, HelpCircle, Home, IdCard, LayoutDashboard, LifeBuoy, LogOut, Menu, Radar, Route, ScanLine, Ticket, User, Users } from "lucide-react";
 import { MySos, SosFab } from "@/components/RiderTools";
 import { useAuth } from "@/context/AuthContext";
 import { Avatar, Logo } from "@/components/common";
@@ -15,7 +15,7 @@ const links = (user) => [
   { to: "/", label: "Home", icon: Home, end: true },
   { to: "/register", label: "Register", icon: Bike },
   { to: "/clubs", label: "Clubs", icon: Users },
-  ...(user ? [{ to: "/rides", label: "Rides", icon: Route }] : []),
+  { to: "/rides", label: "Rides", icon: Route },
   { to: "/help", label: "Help", icon: HelpCircle },
   ...(user ? [{ to: "/profile", label: "My NERM", icon: Ticket }] : []),
   ...(user?.roles?.length ? [{ to: "/admin", label: "Admin", icon: LayoutDashboard }] : []),
@@ -117,7 +117,7 @@ export function TopNav() {
 
 const TABS = [
   { to: "/", label: "Home", icon: Home, end: true },
-  { to: "/rides", label: "Rides", icon: Route },
+  { to: "/rides", label: "Rides", icon: CalendarDays },
   { to: "/register", label: "NERM", icon: Bike, center: true },
   { to: "/clubs", label: "Clubs", icon: Users },
   { to: "/profile", label: "Profile", icon: User },
@@ -129,7 +129,7 @@ function BottomNav() {
       <div className="mx-auto grid h-16 max-w-3xl grid-cols-5 items-end pb-2">
         {TABS.map((t) => t.center ? (
           <NavLink key={t.to} to={t.to} className="flex flex-col items-center" data-testid="tab-nerm">
-            <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--mustard)] text-[var(--chocolate)] shadow-lg ring-4 ring-card"><t.icon className="h-6 w-6" /></span>
+            <span className="-mt-7 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg ring-4 ring-card transition-transform hover:-translate-y-0.5"><t.icon className="h-6 w-6" /></span>
             <span className="mt-0.5 text-[11px] font-semibold">{t.label}</span>
           </NavLink>
         ) : (

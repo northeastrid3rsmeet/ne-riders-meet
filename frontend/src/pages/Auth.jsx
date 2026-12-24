@@ -151,42 +151,64 @@ function RiderLogin() {
   );
 }
 
+const SEL = "h-10 w-full rounded-md border bg-background px-3 text-sm";
+
 export function Signup() {
   const { signIn } = useAuth();
-  const nav = useNavigate();
-  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "", dl_number: "", emergency: "", blood_group: "", state_id: "" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "", dl_number: "", emergency: "", blood_group: "", state_id: "", club_id: "", country: "India" });
   const [photo, setPhoto] = useState(null);
   const [states, setStates] = useState([]);
-  useEffect(() => { api.get("/states").then((r) => setStates(r.data)).catch(() => {}); }, []);
+  const [clubs, setClubs] = useState([]);
+  const [step, setStep] = useState(1);
+  const [code, setCode] = useState("");
+  useEffect(() => {
+    api.get("/states").then((r) => setStates(r.data)).catch(() => {});
+    api.get("/clubs").then((r) => setClubs(r.data)).catch(() => {});
+  }, []);
   const [cap, setCap] = useState({});
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const onCap = useCallback((c) => setCap(c), []);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const submit = async (e) => {
+  const sendCode = async (e) => {
     e.preventDefault();
     if (form.password !== form.confirm) { toast.error("Passwords do not match"); return; }
     if (!photo) { toast.error("Please add your photo"); return; }
     setBusy(true);
+    try { const r = await api.post("/auth/signup/code", { email: form.email, ...cap }); toast.success(r.data.message); setStep(2); }
+    catch (err) { toast.error(errMsg(err)); setReload((x) => x + 1); } finally { setBusy(false); }
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    let r;
     try {
-      const { confirm, dl_number, emergency, blood_group, state_id, ...body } = form;
-      const r = await api.post("/auth/register", { ...body, ...cap });
+      const { confirm, club_id, ...body } = form;
+      r = await api.post("/auth/register", { ...body, club_id: club_id || null, state_id: form.state_id || null, email_code: code });
       signIn(r.data);
+    } catch (err) { toast.error(errMsg(err)); setBusy(false); return; }
+    try {
       const fd = new FormData(); fd.append("file", photo); fd.append("purpose", "profile_photo");
       const up = (await api.post("/upload", fd)).data;
-      await api.put("/me/profile", { photo_path: up.storage_path, dl_number, blood_group, state_id, emergency_contacts: [{ name: "Emergency contact", phone: emergency, relation: "" }] });
+      await api.put("/me/profile", { photo_path: up.storage_path });
       toast.success(`Your NERM Rider ID is ${r.data.user.rider_code}`);
-      window.location.assign("/profile");
-    } catch (err) {
-      toast.error(errMsg(err));
-      setReload((x) => x + 1);
-    } finally { setBusy(false); }
+    } catch { toast.error("Profile created, but the photo didn't upload – please add it again on your profile"); }
+    window.location.assign("/profile");
   };
+  if (step === 2) return (
+    <AuthShell title="Confirm your email" sub={`Enter the 6-digit code we sent to ${form.email}`}>
+      <form onSubmit={submit} className="space-y-4" data-testid="signup-code-form">
+        <Field label="6-digit code" id="sc"><Input id="sc" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required className="tnum text-center text-xl tracking-[0.5em]" data-testid="signup-code-input" /></Field>
+        <Button type="submit" className="w-full" disabled={busy || code.length !== 6} data-testid="signup-create-button">{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create profile</Button>
+        <button type="button" onClick={() => { setStep(1); setCode(""); setReload((x) => x + 1); }} className="w-full text-center text-sm text-primary hover:underline" data-testid="signup-back">Change details or send a new code</button>
+      </form>
+    </AuthShell>
+  );
   return (
     <AuthShell title="Create your rider profile" sub="One permanent NERM Rider ID – reuse it every year">
-      <form onSubmit={submit} className="space-y-4" data-testid="signup-form">
+      <form onSubmit={sendCode} className="space-y-4" data-testid="signup-form">
         <Field label="Full name" id="name"><Input id="name" value={form.name} onChange={set("name")} required data-testid="signup-name-input" /></Field>
-        <Field label="Email" id="email"><Input id="email" type="email" value={form.email} onChange={set("email")} required data-testid="signup-email-input" /></Field>
+        <Field label="Email" id="email" hint="We'll email you a code to confirm your account"><Input id="email" type="email" value={form.email} onChange={set("email")} required data-testid="signup-email-input" /></Field>
         <Field label="Mobile number" id="phone"><Input id="phone" value={form.phone} onChange={set("phone")} required data-testid="signup-phone-input" /></Field>
         <Field label="Your photo" id="photo" hint="A clear face photo – it appears on your rally pass"><Input id="photo" type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] || null)} required data-testid="signup-photo-input" /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -194,9 +216,13 @@ export function Signup() {
           <Field label="Emergency number" id="em"><Input id="em" value={form.emergency} onChange={set("emergency")} required data-testid="signup-emergency-input" /></Field>
           <Field label="Blood group" id="bg"><select id="bg" value={form.blood_group} onChange={set("blood_group")} required className="h-10 w-full rounded-md border bg-background px-3 text-sm" data-testid="signup-blood-select">
             <option value="">Select</option>{["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((b) => <option key={b}>{b}</option>)}</select></Field>
-          <Field label="State" id="st"><select id="st" value={form.state_id} onChange={set("state_id")} required className="h-10 w-full rounded-md border bg-background px-3 text-sm" data-testid="signup-state-select">
+          <Field label="State" id="st"><select id="st" value={form.state_id} onChange={set("state_id")} required className={SEL} data-testid="signup-state-select">
             <option value="">Select</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+          <Field label="Country" id="co"><Input id="co" value={form.country} onChange={set("country")} required data-testid="signup-country-input" /></Field>
+          <Field label="Your club" id="cl" hint="Your club moderator approves the request"><select id="cl" value={form.club_id} onChange={set("club_id")} className={SEL} data-testid="signup-club-select">
+            <option value="">No club / solo rider</option>{clubs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         </div>
+        <p className="-mt-2 text-xs text-muted-foreground">Club not listed? <Link to="/register-club" className="font-medium text-primary hover:underline" data-testid="signup-register-club-link">Register your club</Link></p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Password" id="p1" hint="At least 8 characters"><Input id="p1" type="password" minLength={8} value={form.password} onChange={set("password")} required data-testid="signup-password-input" /></Field>
           <Field label="Confirm password" id="p2"><Input id="p2" type="password" value={form.confirm} onChange={set("confirm")} required data-testid="signup-confirm-input" /></Field>
@@ -207,7 +233,7 @@ export function Signup() {
           <Input className="mt-2" value={form.admin_setup_code} onChange={set("admin_setup_code")} placeholder="Only for the NERM super admin" data-testid="signup-admin-code-input" />
         </details>
         <Button type="submit" className="w-full" disabled={busy} data-testid="signup-submit-button">
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create profile
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send email code
         </Button>
         <p className="text-center text-sm text-muted-foreground">Already registered? <Link to="/login" className="font-medium text-primary hover:underline" data-testid="goto-login">Log in</Link></p>
       </form>

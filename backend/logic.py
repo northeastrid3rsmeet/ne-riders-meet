@@ -101,11 +101,11 @@ def phase_open(p: dict) -> bool:
         (not p.get("closes_at") or p["closes_at"] >= t)
 
 
-def eligible_phase(phases: list, club: dict | None):
+def eligible_phase(phases: list, club: dict | None, full: set | None = None):
     if not phases:
         return {"id": None, "name": "General"}
     for p in sorted(phases, key=lambda x: x.get("priority", 0)):
-        if not phase_open(p):
+        if not phase_open(p) or p.get("id") in (full or ()):
             continue
         el = p.get("eligibility", "open")
         if el == "open" or (club and el == "near_club" and club.get("club_type") == "NEAR") or \

@@ -11,7 +11,10 @@ def cap():
 
 
 def reg(name, email, pw="Test@1234"):
-    r = requests.post(f"{API}/auth/register", json={"name": name, "email": email, "phone": "9000000000", "password": pw, **cap()})
+    requests.post(f"{API}/auth/signup/code", json={"email": email, **cap()})
+    doc = db.email_codes.find_one({"kind": "signup", "email": email.lower()}) or {}
+    r = requests.post(f"{API}/auth/register", json={"name": name, "email": email, "phone": "9000000000", "password": pw,
+                                                    "email_code": doc.get("test_code", "000000")})
     if r.status_code == 400:
         r = requests.post(f"{API}/auth/login", json={"identifier": email, "password": pw, **cap()})
     r.raise_for_status()

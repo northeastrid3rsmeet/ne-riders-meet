@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import ReactMarkdownless from "@/components/Prose";
-import { ChevronRight, Search, Users } from "lucide-react";
+import { ChevronRight, PlayCircle, Search, Users } from "lucide-react";
 import { api } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { HelpVideo } from "@/components/HomeVideo";
 import { Empty, PageHeader, Spinner } from "@/components/common";
 import { ContactCard } from "@/components/SupportPanel";
 import { Input } from "@/components/ui/input";
 
 export function Help() {
+  const { site } = useAuth();
+  const s = site?.settings || {};
   const [items, setItems] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [q, setQ] = useState("");
@@ -17,7 +21,7 @@ export function Help() {
   const cats = [...new Set(shown.map((a) => a.category || "General"))];
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      <PageHeader title="Help & guides" sub="Everything about registering, paying and your pass." />
+      <PageHeader title={s.help_title || "Help & guides"} sub={s.help_subtitle || "Everything about registering, paying and your pass."} />
       {contacts.length > 0 && <div className="mb-6 grid gap-3 sm:grid-cols-2" data-testid="help-support-contacts">{contacts.map((c) => <ContactCard key={c.id} c={c} highlight />)}</div>}
       <div className="relative mb-6"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search guides" className="pl-9" data-testid="help-search" /></div>
@@ -28,7 +32,7 @@ export function Help() {
           <div className="divide-y rounded-lg border bg-card">
             {shown.filter((a) => (a.category || "General") === c).map((a) => (
               <Link key={a.id} to={`/help/${a.slug}`} className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-secondary" data-testid={`help-link-${a.slug}`}>
-                <div><p className="font-medium">{a.title}</p><p className="text-sm text-muted-foreground">{a.summary}</p></div>
+                <div><p className="flex items-center gap-1.5 font-medium">{a.title}{(a.video_url || a.video_path) && <PlayCircle className="h-4 w-4 text-primary" aria-label="Has video" data-testid={`help-has-video-${a.slug}`} />}</p><p className="text-sm text-muted-foreground">{a.summary}</p></div>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
               </Link>
             ))}
@@ -52,6 +56,7 @@ export function HelpArticle() {
       <div className="tribal-frame rounded-xl border bg-card p-6 pt-8 sm:p-8 sm:pt-10">
         <h1 className="font-display text-3xl font-bold text-[var(--chocolate)]" data-testid="help-article-title">{a.title}</h1>
         <p className="mt-2 text-muted-foreground">{a.summary}</p>
+        {(a.video_url || a.video_path) && <div className="mt-5"><HelpVideo url={a.video_url} path={a.video_path} title={a.title} /></div>}
         <ReactMarkdownless text={a.body} />
       </div>
     </article>

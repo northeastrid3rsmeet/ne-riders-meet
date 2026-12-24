@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { applyTheme } from "@/lib/theme";
 
 const AuthCtx = createContext(null);
 
@@ -29,6 +30,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const s = site.settings || {};
+    applyTheme(s);
     if (s.seo_title || s.site_name) document.title = s.seo_title || `${s.site_name} | NERM Online`;
     const meta = (attr, key, val) => {
       if (!val) return;

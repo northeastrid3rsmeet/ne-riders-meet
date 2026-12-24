@@ -10,6 +10,8 @@ import { SimpleSelect } from "./AdminRegistrations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HelpVideo } from "@/components/HomeVideo";
+import { PRESETS, resolveTheme } from "@/lib/theme";
 
 const SITE = [["site_name", "Site name"], ["tagline", "Tagline"], ["hero_title", "Hero title"], ["announcement", "Announcement bar (empty = hidden)"],
   ["hero_subtitle", "Hero subtitle", "textarea"], ["about_title", "About section title"], ["footer_text", "Footer text"], ["about_text", "About text", "textarea"],
@@ -17,7 +19,8 @@ const SITE = [["site_name", "Site name"], ["tagline", "Tagline"], ["hero_title",
   ["instagram", "Instagram URL"], ["youtube", "YouTube URL"], ["privacy_notice", "Default privacy notice", "textarea"],
   ["stats_text", "Home page numbers (one per line: value | label)", "textarea"], ["timeline_title", "Home page editions title"],
   ["app_short_name", "App name on phone home screen"], ["seo_title", "SEO title (browser tab & search results)"],
-  ["seo_keywords", "SEO keywords (comma separated)"], ["seo_description", "SEO description (search results & link previews)", "textarea"]];
+  ["seo_keywords", "SEO keywords (comma separated)"], ["seo_description", "SEO description (search results & link previews)", "textarea"],
+  ["help_title", "Help page title"], ["help_subtitle", "Help page subtitle"]];
 
 function UrlUpload({ label, value, onChange, testId }) {
   const pick = async (e) => {
@@ -35,7 +38,7 @@ function UrlUpload({ label, value, onChange, testId }) {
   );
 }
 
-function VideoSettings({ f, setF }) {
+function useVideoUpload(purpose, onDone) {
   const [pct, setPct] = useState(null);
   const upload = async (e) => {
     const file = e.target.files?.[0];
@@ -47,25 +50,36 @@ function VideoSettings({ f, setF }) {
       let rec;
       for (let i = 0; i < total; i++) {
         const fd = new FormData();
-        fd.append("upload_id", id); fd.append("index", i); fd.append("total", total); fd.append("filename", file.name);
+        fd.append("upload_id", id); fd.append("index", i); fd.append("total", total); fd.append("filename", file.name); fd.append("purpose", purpose);
         fd.append("file", file.slice(i * size, (i + 1) * size), file.name);
         rec = (await api.post("/admin/home-video/chunk", fd)).data;
         setPct(Math.round(((i + 1) / total) * 100));
       }
-      setF((x) => ({ ...x, home_video_path: rec.storage_path }));
-      toast.success("Video uploaded");
+      onDone(rec.storage_path);
+      toast.success("Video uploaded – remember to save");
     } catch (err) { toast.error(errMsg(err)); } finally { setPct(null); }
   };
+  return [pct, upload];
+}
+
+function VideoPick({ pct, upload, testId }) {
+  return (
+    <label className="cursor-pointer rounded-md border border-dashed px-3 py-2 text-sm hover:bg-secondary" data-testid={testId}>
+      {pct !== null ? `Uploading… ${pct}%` : "Upload video file (MP4, max 60 MB)"}
+      <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={upload} disabled={pct !== null} />
+    </label>
+  );
+}
+
+function VideoSettings({ f, setF }) {
+  const [pct, upload] = useVideoUpload("home_video", (p) => setF((x) => ({ ...x, home_video_path: p })));
   return (
     <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2" data-testid="video-settings">
       <p className="font-semibold sm:col-span-2">Home page floating video</p>
       <Field label="YouTube link (used first if set)"><Input value={f.home_video_url || ""} onChange={(e) => setF({ ...f, home_video_url: e.target.value })} placeholder="https://youtu.be/..." data-testid="video-url" /></Field>
       <Field label="Video title (optional)"><Input value={f.home_video_title || ""} onChange={(e) => setF({ ...f, home_video_title: e.target.value })} data-testid="video-title" /></Field>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-        <label className="cursor-pointer rounded-md border border-dashed px-3 py-2 text-sm hover:bg-secondary" data-testid="video-upload">
-          {pct !== null ? `Uploading… ${pct}%` : "Upload video file (MP4, max 60 MB)"}
-          <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={upload} disabled={pct !== null} />
-        </label>
+        <VideoPick pct={pct} upload={upload} testId="video-upload" />
         {f.home_video_path && <span className="text-xs text-muted-foreground" data-testid="video-file-set">Uploaded video is set</span>}
         {f.home_video_path && <Button size="sm" variant="ghost" onClick={() => setF({ ...f, home_video_path: "" })} data-testid="video-remove">Remove uploaded video</Button>}
       </div>
@@ -89,6 +103,7 @@ function SiteSettings() {
         <UrlUpload label="Home hero image" value={f.hero_image_url} onChange={(v) => setF({ ...f, hero_image_url: v })} testId="hero-upload" />
       </div>
       <VideoSettings f={f} setF={setF} />
+      <ThemeSettings f={f} setF={setF} />
       <div className="rounded-lg border p-4 text-sm" data-testid="share-link-card">
         <p className="font-semibold">Link to share on WhatsApp / Facebook</p>
         <p className="mt-1 text-xs text-muted-foreground">Share this link so previews show your SEO title, description and logo. It opens the home page.</p>
@@ -99,9 +114,49 @@ function SiteSettings() {
         <p className="font-semibold sm:col-span-2">Emails sent by the app (SOS alerts, password reset codes)</p>
         <Field label="Sender name"><Input value={f.email_from_name || ""} onChange={(e) => setF({ ...f, email_from_name: e.target.value })} placeholder="North East Riders Meet" data-testid="email-from-name" /></Field>
         <Field label="Reply-to email (replies go here)"><Input type="email" value={f.email_reply_to || ""} onChange={(e) => setF({ ...f, email_reply_to: e.target.value })} placeholder="team@nerm.online" data-testid="email-reply-to" /></Field>
-        <p className="text-xs text-muted-foreground sm:col-span-2">Emails are sent from the connected NERM Gmail (northeastridersmeet@gmail.com) with this sender name. If Gmail is ever unavailable, the platform's backup address is used so SOS alerts still arrive.</p>
+        <p className="text-xs text-muted-foreground sm:col-span-2">Emails are sent only from northeastridersmeet@gmail.com with this sender name (connected Gmail or the Gmail app password – see Email outbox).</p>
       </div>
       <Button onClick={save} data-testid="settings-save">Save site content</Button>
+    </div>
+  );
+}
+
+function HelpVideoFields({ edit, setEdit }) {
+  const [pct, upload] = useVideoUpload("help_video", (p) => setEdit((x) => ({ ...x, video_path: p })));
+  return (
+    <div className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2" data-testid="help-video-fields">
+      <p className="font-semibold sm:col-span-2">Guide video (optional)</p>
+      <Field label="YouTube link (shown as a player, used first if set)"><Input value={edit.video_url || ""} onChange={(e) => setEdit({ ...edit, video_url: e.target.value })} placeholder="https://youtu.be/..." data-testid="help-video-url" /></Field>
+      <div className="flex flex-wrap items-end gap-3">
+        <VideoPick pct={pct} upload={upload} testId="help-video-upload" />
+        {edit.video_path && <><span className="text-xs text-muted-foreground" data-testid="help-video-set">Uploaded video is set</span>
+          <Button size="sm" variant="ghost" onClick={() => setEdit({ ...edit, video_path: "" })} data-testid="help-video-remove">Remove</Button></>}
+      </div>
+      {(edit.video_url || edit.video_path) && <div className="sm:col-span-2 sm:max-w-md"><HelpVideo url={edit.video_url} path={edit.video_path} /></div>}
+    </div>
+  );
+}
+
+function ThemeSettings({ f, setF }) {
+  const preset = f.theme_preset || "leones";
+  const t = resolveTheme(f);
+  const choose = (k) => setF({ ...f, theme_preset: k, ...(k === "custom" ? Object.fromEntries(Object.entries(t).map(([n, v]) => [`theme_${n}`, f[`theme_${n}`] || v])) : {}) });
+  return (
+    <div className="space-y-3 rounded-lg border p-4" data-testid="theme-settings">
+      <p className="font-semibold">Colour scheme</p>
+      <p className="text-xs text-muted-foreground">Pick colours that match the NERM logo and this year's host club logo. Changes show for everyone after you save.</p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {[...Object.entries(PRESETS), ["custom", { label: "Custom colours", ...t }]].map(([k, p]) => (
+          <button key={k} type="button" onClick={() => choose(k)} data-testid={`theme-preset-${k}`}
+            className={`flex items-center gap-3 rounded-lg border p-3 text-left text-sm transition-colors ${preset === k ? "border-primary ring-2 ring-primary/30" : "hover:bg-secondary"}`}>
+            <span className="flex overflow-hidden rounded-md border">{["primary", "highlight", "dark", "green"].map((c) => <span key={c} className="h-8 w-4" style={{ background: p[c] }} />)}</span>{p.label}
+          </button>))}
+      </div>
+      {preset === "custom" && <div className="grid gap-3 sm:grid-cols-5">
+        {[["primary", "Main colour"], ["highlight", "Highlight"], ["dark", "Dark sections"], ["green", "Second accent"], ["background", "Page background"]].map(([k, l]) => (
+          <Field key={k} label={l}><div className="flex items-center gap-2"><input type="color" value={f[`theme_${k}`] || t[k]} onChange={(e) => setF({ ...f, [`theme_${k}`]: e.target.value })} className="h-9 w-12 cursor-pointer rounded border" data-testid={`theme-color-${k}`} />
+            <span className="tnum text-xs">{f[`theme_${k}`] || t[k]}</span></div></Field>))}
+      </div>}
     </div>
   );
 }
@@ -119,6 +174,7 @@ function HelpCms() {
     <div className="space-y-4" data-testid="help-editor">
       <FormGrid value={edit} onChange={setEdit} spec={[["title", "Title"], ["slug", "URL slug"], ["category", "Category"], ["sort", "Order", "number"],
         ["published", "Published", "switch"], ["is_faq", "Show on home page FAQ", "switch"], ["summary", "Short summary", "textarea"], ["body", "Article body (blank line = new paragraph, lines starting with 1. or - become lists)", "textarea"]]} />
+      <HelpVideoFields edit={edit} setEdit={setEdit} />
       <div className="flex gap-2"><Button onClick={save} data-testid="help-save">Save article</Button><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button>
         {edit.id && <Button variant="ghost" className="text-destructive" onClick={async () => { await api.delete(`/admin/help/${edit.id}`); setEdit(null); load(); }} data-testid="help-delete">Delete</Button>}</div>
     </div>

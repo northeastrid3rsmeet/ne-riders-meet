@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import secrets
 from datetime import timedelta
 from html import escape
@@ -9,7 +10,12 @@ from pydantic import BaseModel, Field
 
 from core import audit, current_user, db, has_role, hash_pw, make_token, mod_clubs, new_id, next_seq, now, now_iso, public_user, require, verify_pw
 from emailer import EMAIL_FROM_NAME, gmail_configured, send_email, smtp_configured
-from logic import ACTIVE_REG
+from logic import ACTIVE_REG, has_cap
+from email_codes import check_code, send_code
+from routes_public import check_captcha
+from storage import APP_NAME, MIME_TYPES, put_object
+from starlette.concurrency import run_in_threadpool
+from fastapi import File, Form, UploadFile
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -76,23 +82,28 @@ class ClubLoginIn(BaseModel):
     phone: str = Field(default="", max_length=20)
 
 
-@router.post("/admin/club-logins")
-async def create_club_login(body: ClubLoginIn, user=Depends(require())):
-    club = await db.clubs.find_one({"id": body.club_id}, P)
-    if not club:
-        raise HTTPException(404, "Club not found")
-    email = body.email.strip().lower()
+async def ensure_club_login(club: dict, email: str, name: str, phone: str = ""):
+    email = email.strip().lower()
     u = await db.users.find_one({"email": email}, P)
     if u:
         if "super_admin" in (u.get("roles") or []):
             raise HTTPException(400, "This email belongs to the super admin")
         await db.users.update_one({"id": u["id"]}, {"$set": {"otp_login": True, "status": "active"},
                                                      "$addToSet": {"roles": "club_moderator", "club_scope": club["id"]}})
-    else:
-        u = {"id": new_id(), "rider_code": f"NERM-{await next_seq('rider'):06d}", "name": body.name, "email": email, "phone": body.phone,
-             "password_hash": hash_pw(secrets.token_urlsafe(24)), "roles": ["club_moderator"], "club_scope": [club["id"]], "state_scope": [],
-             "status": "active", "club_status": "verified", "club_id": club["id"], "otp_login": True, "token_version": 0, "created_at": now_iso()}
-        await db.users.insert_one(u.copy())
+        return
+    u = {"id": new_id(), "rider_code": f"NERM-{await next_seq('rider'):06d}", "name": name, "email": email, "phone": phone,
+         "password_hash": hash_pw(secrets.token_urlsafe(24)), "roles": ["club_moderator"], "club_scope": [club["id"]], "state_scope": [],
+         "status": "active", "club_status": "verified", "club_id": club["id"], "otp_login": True, "token_version": 0, "created_at": now_iso()}
+    await db.users.insert_one(u.copy())
+
+
+@router.post("/admin/club-logins")
+async def create_club_login(body: ClubLoginIn, user=Depends(require())):
+    club = await db.clubs.find_one({"id": body.club_id}, P)
+    if not club:
+        raise HTTPException(404, "Club not found")
+    email = body.email.strip().lower()
+    await ensure_club_login(club, email, body.name, body.phone)
     await audit(user, "club_login.created", "club", club["id"], after={"email": email})
     return {"ok": True, "email": email, "club": club["name"]}
 
@@ -115,16 +126,63 @@ class ClubRegIn(BaseModel):
 
 @router.post("/clubs/register")
 async def register_club(body: ClubRegIn, user=Depends(current_user)):
-    if await db.clubs.find_one({"name": {"$regex": f"^{body.name.strip()}$", "$options": "i"}}):
-        raise HTTPException(400, "A club with this name is already registered")
+    await _club_name_free(body.name)
     if await db.clubs.find_one({"submitted_by": user["id"], "status": "pending"}):
         raise HTTPException(400, "You already have a club waiting for approval")
     c = {"id": new_id(), "name": body.name.strip(), "logo_path": body.logo_path, "email": body.email.strip().lower(), "whatsapp": body.whatsapp,
          "president_name": body.president_name, "contact_name": body.president_name, "state_id": body.state_id, "city": body.city,
-         "club_type": "Non-NEAR", "status": "pending", "submitted_by": user["id"], "submitted_by_name": user["name"], "created_at": now_iso()}
+         "club_type": "NON_NEAR", "status": "pending", "submitted_by": user["id"], "submitted_by_name": user["name"], "created_at": now_iso()}
     await db.clubs.insert_one(c.copy())
     await audit(user, "club.submitted", "club", c["id"])
     return {k: v for k, v in c.items() if k != "_id"}
+
+
+async def _club_name_free(name: str):
+    if await db.clubs.find_one({"name": {"$regex": f"^{re.escape(name.strip())}$", "$options": "i"}}):
+        raise HTTPException(400, "A club with this name is already registered")
+
+
+class ClubCodeIn(BaseModel):
+    email: str = Field(max_length=200)
+    captcha_id: str
+    captcha_answer: str
+
+
+@router.post("/clubs/register/code")
+async def club_register_code(body: ClubCodeIn):
+    await check_captcha(body.captcha_id, body.captcha_answer)
+    email = body.email.strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, "Enter a valid club email")
+    await send_code("club_register", email, "Confirm your club email", "Enter this code on the NERM club registration page to confirm your club email.")
+    return {"ok": True, "message": f"We emailed a 6-digit code to {email}"}
+
+
+@router.post("/clubs/register/guest")
+async def register_club_guest(name: str = Form(..., min_length=3, max_length=100), email: str = Form(..., max_length=200),
+                              whatsapp: str = Form(..., min_length=8, max_length=20), president_name: str = Form(..., min_length=2, max_length=80),
+                              state_id: str = Form(""), email_code: str = Form(..., pattern=r"^\d{6}$"), logo: UploadFile = File(...)):
+    await _club_name_free(name)
+    email = email.strip().lower()
+    if await db.clubs.find_one({"email": email, "status": "pending"}):
+        raise HTTPException(400, "A club with this email is already waiting for approval")
+    data = await logo.read()
+    ext = logo.filename.rsplit(".", 1)[-1].lower() if "." in (logo.filename or "") else ""
+    if ext not in ("jpg", "jpeg", "png", "webp") or len(data) > 5 * 1024 * 1024:
+        raise HTTPException(400, "Logo must be a JPG, PNG or WEBP image under 5 MB")
+    await check_code("club_register", email, email_code)
+    try:
+        res = await run_in_threadpool(put_object, f"{APP_NAME}/public/clubs/{new_id()}.{ext}", data, MIME_TYPES[ext])
+    except Exception:
+        raise HTTPException(502, "Logo upload failed, please try again shortly")
+    await db.files.insert_one({"id": new_id(), "owner_id": None, "storage_path": res["path"], "purpose": "club_submission_logo", "public": True,
+                               "original_filename": logo.filename, "content_type": MIME_TYPES[ext], "size": len(data), "is_deleted": False, "created_at": now_iso()})
+    c = {"id": new_id(), "name": name.strip(), "logo_path": res["path"], "email": email, "whatsapp": whatsapp.strip(), "president_name": president_name.strip(),
+         "contact_name": president_name.strip(), "state_id": state_id or None, "city": "", "club_type": "NON_NEAR", "status": "pending",
+         "submitted_by": None, "submitted_by_name": f"{president_name.strip()} (club email verified)", "email_verified": True, "created_at": now_iso()}
+    await db.clubs.insert_one(c.copy())
+    await audit(None, "club.submitted", "club", c["id"])
+    return {"ok": True, "id": c["id"], "status": "pending"}
 
 
 async def near_reviewer(user: dict) -> bool:
@@ -163,6 +221,9 @@ async def decide_club(cid: str, body: ClubDecision, user=Depends(current_user)):
     if new == "active" and c.get("submitted_by"):
         await db.users.update_one({"id": c["submitted_by"]}, {"$addToSet": {"roles": "club_moderator", "club_scope": cid},
                                                               "$set": {"club_id": cid, "club_status": "verified"}})
+    elif new == "active" and c.get("email"):
+        await ensure_club_login(c, c["email"], c.get("president_name") or c["name"], c.get("whatsapp") or "")
+    await db.clubs.update_one({"id": cid, "club_type": {"$nin": ["NEAR", "NON_NEAR"]}}, {"$set": {"club_type": "NON_NEAR"}})
     if c.get("submitted_by"):
         await db.notifications.insert_one({"id": new_id(), "user_id": c["submitted_by"], "read": False, "created_at": now_iso(),
                                            "text": f"Your club {c['name']} was {'approved' if new == 'active' else 'declined'}{': ' + body.remarks if body.remarks else ''}"})
@@ -187,13 +248,14 @@ async def live_slots(event_id: str):
     phases = []
     for p in ev.get("phases") or []:
         mine = [r for r in rows if r.get("phase_id") == p.get("id")]
-        cap = int(p["capacity"]) if str(p.get("capacity") or "").isdigit() else None
+        cap = int(p["capacity"]) if has_cap(p.get("capacity")) else None
         counts = {k: sum(1 for r in mine if bucket(r) == k) for k in ("sold", "awaiting_payment", "in_review")}
         phases.append({"id": p.get("id"), "name": p.get("name"), "opens_at": p.get("opens_at"), "active": p.get("active"), "capacity": cap, **counts,
-                       "available": max(cap - len(mine), 0) if cap is not None else None})
+                       "available": max(cap - len(mine), 0) if cap is not None else None, "sold_out": cap is not None and len(mine) >= cap})
     total = {k: sum(1 for r in rows if bucket(r) == k) for k in ("sold", "awaiting_payment", "in_review")}
-    cap = int(ev["capacity"]) if str(ev.get("capacity") or "").isdigit() else None
-    return {"phases": phases, "total": total | {"capacity": cap, "available": max(cap - len(rows), 0) if cap is not None else None},
+    cap = int(ev["capacity"]) if has_cap(ev.get("capacity")) else None
+    return {"phases": phases, "total": total | {"capacity": cap, "available": max(cap - len(rows), 0) if cap is not None else None,
+                                              "sold_out": cap is not None and len(rows) >= cap},
             "updated_at": now_iso()}
 
 

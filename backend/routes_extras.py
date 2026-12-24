@@ -92,27 +92,49 @@ class RideIn(BaseModel):
     distance_km: float | None = None
     max_riders: int | None = Field(default=None, ge=1, le=2000)
     description: str = Field(default="", max_length=3000)
+    public: bool = True
 
 
-def can_manage_club(user: dict, club_id: str) -> bool:
+def can_manage_club(user: dict | None, club_id: str) -> bool:
+    if not user:
+        return False
     return has_role(user, "registration_admin") or ("club_moderator" in (user.get("roles") or []) and club_id in (user.get("club_scope") or []))
 
 
-def ride_view(r: dict, user: dict) -> dict:
+def ride_view(r: dict, user: dict | None) -> dict:
     ids = [p["id"] for p in r.get("participants", [])]
-    member = user.get("club_id") == r["club_id"] and user.get("club_status") == "verified"
+    member = bool(user) and user.get("club_id") == r["club_id"] and user.get("club_status") == "verified"
     manage = can_manage_club(user, r["club_id"])
     full = bool(r.get("max_riders")) and len(ids) >= r["max_riders"]
-    return {**{k: v for k, v in r.items() if k != "participants"}, "joined_count": len(ids), "joined": user["id"] in ids,
+    return {**{k: v for k, v in r.items() if k != "participants"}, "joined_count": len(ids), "joined": bool(user) and user["id"] in ids,
+            "public": r.get("public", True), "is_member": member,
             "can_join": member and r["status"] == "scheduled" and not full, "can_manage": manage, "is_full": full,
             "participants": r.get("participants", []) if (member or manage) else []}
 
 
 @router.get("/rides")
-async def list_rides(user=Depends(current_user)):
-    m = {"ride_date": {"$gte": (now() - timedelta(days=30)).date().isoformat()}}
-    rides = await db.rides.find(m, P).sort("ride_date", 1).to_list(300)
-    return [ride_view(r, user) for r in rides]
+async def list_rides(when: str = "upcoming", authorization: str | None = Header(None)):
+    try:
+        user = await user_from_auth(authorization) if authorization else None
+    except HTTPException:
+        user = None
+    today = now().date().isoformat()
+    m = {"ride_date": {"$lt": today, "$gte": (now() - timedelta(days=30)).date().isoformat()}} if when == "past" else {"ride_date": {"$gte": today}}
+    vis = [{"public": {"$ne": False}}]
+    if user:
+        vis += [{"club_id": user.get("club_id")}] if user.get("club_status") == "verified" else []
+        vis += [{"club_id": {"$in": user.get("club_scope") or []}}]
+        if has_role(user, "registration_admin"):
+            vis = [{}]
+    rides = await db.rides.find(m | {"$or": vis}, P).sort("ride_date", -1 if when == "past" else 1).to_list(300)
+    clubs = {c["id"]: c for c in await db.clubs.find({"id": {"$in": list({r["club_id"] for r in rides})}}, {"_id": 0, "id": 1, "state_id": 1, "logo_path": 1}).to_list(500)}
+    states = {s["id"]: s["name"] for s in await db.states.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(100)}
+    out = []
+    for r in rides:
+        c = clubs.get(r["club_id"], {})
+        out.append(ride_view(r, user) | {"zone": states.get(c.get("state_id")) or "Other zones", "state_id": c.get("state_id"),
+                                         "club_logo": c.get("logo_path") or r.get("club_logo")})
+    return out
 
 
 @router.post("/rides")
@@ -472,9 +494,14 @@ VIDEO_MAX = 60 * 1024 * 1024
 _video_cache: dict = {}
 
 
+VIDEO_PURPOSES = ("home_video", "help_video")
+
+
 @router.post("/admin/home-video/chunk")
 async def video_chunk(upload_id: str = Form(..., max_length=64), index: int = Form(..., ge=0), total: int = Form(..., ge=1, le=12),
-                      filename: str = Form(...), file: UploadFile = File(...), user=Depends(require("registration_admin"))):
+                      filename: str = Form(...), purpose: str = Form("home_video"), file: UploadFile = File(...), user=Depends(require("registration_admin"))):
+    if purpose not in VIDEO_PURPOSES:
+        raise HTTPException(400, "Unknown video type")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in VIDEO_TYPES:
         raise HTTPException(400, "Only MP4, WEBM or MOV videos are allowed")
@@ -497,7 +524,7 @@ async def video_chunk(upload_id: str = Form(..., max_length=64), index: int = Fo
         res = await run_in_threadpool(put_object, path, blob, VIDEO_TYPES[ext])
     except Exception:
         raise HTTPException(502, "Upload failed, please try again shortly")
-    rec = {"id": new_id(), "owner_id": user["id"], "storage_path": res["path"], "purpose": "home_video", "public": True,
+    rec = {"id": new_id(), "owner_id": user["id"], "storage_path": res["path"], "purpose": purpose, "public": True,
            "original_filename": filename, "content_type": VIDEO_TYPES[ext], "size": len(blob), "is_deleted": False, "created_at": now_iso()}
     await db.files.insert_one(rec.copy())
     await audit(user, "home_video.uploaded", "file", rec["id"])
@@ -507,7 +534,7 @@ async def video_chunk(upload_id: str = Form(..., max_length=64), index: int = Fo
 @router.get("/home-video")
 async def home_video(v: str | None = None, range_header: str | None = Header(None, alias="Range")):
     s = await db.settings.find_one({"id": "site"}, {"_id": 0, "home_video_path": 1}) or {}
-    rec = await db.files.find_one({"storage_path": v or s.get("home_video_path"), "purpose": "home_video", "is_deleted": False}, P)
+    rec = await db.files.find_one({"storage_path": v or s.get("home_video_path"), "purpose": {"$in": list(VIDEO_PURPOSES)}, "is_deleted": False}, P)
     if not rec:
         raise HTTPException(404, "No video")
     if rec["storage_path"] not in _video_cache:

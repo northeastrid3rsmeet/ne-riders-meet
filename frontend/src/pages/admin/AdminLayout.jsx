@@ -10,9 +10,9 @@ const Ctx = createContext(null);
 export const useAdmin = () => useContext(Ctx);
 
 const ITEMS = [
-  { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true, roles: ["registration_admin", "finance_admin", "auditor", "state_spoc", "club_moderator"] },
+  { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true, roles: ["registration_admin", "finance_admin", "auditor", "state_spoc", "club_moderator", "coordinator"] },
   { to: "/admin/verification", label: "Verification queue", icon: ClipboardCheck, roles: ["registration_admin", "state_spoc", "club_moderator", "coordinator"] },
-  { to: "/admin/registrations", label: "Registrations", icon: ListChecks, roles: ["registration_admin", "finance_admin", "auditor", "state_spoc", "club_moderator"] },
+  { to: "/admin/registrations", label: "Registrations", icon: ListChecks, roles: ["registration_admin", "finance_admin", "auditor", "state_spoc", "club_moderator", "coordinator"] },
   { to: "/admin/payments", label: "Payments", icon: Wallet, roles: ["finance_admin", "registration_admin", "auditor"] },
   { to: "/admin/gate", label: "Gate scanner", icon: ScanLine, roles: ["gate_scanner", "registration_admin"] },
   { to: "/admin/events", label: "Events & pricing", icon: CalendarCog, roles: ["registration_admin"] },

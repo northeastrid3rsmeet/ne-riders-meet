@@ -61,8 +61,8 @@ export default function App() {
             <Route path="/register" element={<Private><Register /></Private>} />
             <Route path="/bookings" element={<Private><Bookings /></Private>} />
             <Route path="/bookings/:id" element={<Private><BookingDetail /></Private>} />
-            <Route path="/rides" element={<Private><Rides /></Private>} />
-            <Route path="/register-club" element={<Private><RegisterClub /></Private>} />
+            <Route path="/rides" element={<Rides />} />
+            <Route path="/register-club" element={<RegisterClub />} />
             <Route path="/club-approvals" element={<Private><ClubApprovals /></Private>} />
             <Route path="/sos-monitor" element={<Private staff><SosMonitor /></Private>} />
             <Route path="/gate" element={<Private staff><div className="px-4 py-6"><GateScanner /></div></Private>} />

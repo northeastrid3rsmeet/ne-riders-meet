@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, errMsg, fmtDate, publicFile } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { Empty, Field, PageHeader, Spinner } from "@/components/common";
+import { Captcha, Empty, Field, PageHeader, Spinner } from "@/components/common";
 import { ImageUpload } from "@/pages/admin/AdminEvents";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,13 +11,75 @@ import { Textarea } from "@/components/ui/textarea";
 const BLANK = { name: "", logo_path: "", email: "", whatsapp: "", president_name: "", state_id: "", city: "" };
 const TONE = { pending: "bg-[#fffbeb] text-[#854d0e]", active: "bg-[#edf7ed] text-[#1e4620]", declined: "bg-[#fef2f2] text-[#991b1b]" };
 
-export function RegisterClub() {
+const SEL = "h-10 w-full rounded-md border bg-background px-3 text-sm";
+
+function GuestClubForm({ states }) {
   const [f, setF] = useState(BLANK);
+  const [logo, setLogo] = useState(null);
+  const [cap, setCap] = useState({});
+  const [reload, setReload] = useState(0);
+  const [step, setStep] = useState(1);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const onCap = useCallback((c) => setCap(c), []);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const sendCode = async (e) => {
+    e.preventDefault();
+    if (!logo) { toast.error("Please add the club logo"); return; }
+    setBusy(true);
+    try { const r = await api.post("/clubs/register/code", { email: f.email, ...cap }); toast.success(r.data.message); setStep(2); }
+    catch (err) { toast.error(errMsg(err)); setReload((x) => x + 1); } finally { setBusy(false); }
+  };
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true);
+    const fd = new FormData();
+    ["name", "email", "whatsapp", "president_name", "state_id"].forEach((k) => fd.append(k, f[k]));
+    fd.append("email_code", code); fd.append("logo", logo);
+    try { await api.post("/clubs/register/guest", fd); setStep(3); }
+    catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
+  };
+  if (step === 3) return <Empty title="Club submitted for approval" text={`NEAR affiliated clubs or the NERM website moderator will review ${f.name}. Once approved, the club admin can log in with a code sent to ${f.email} (Log in → Club admin).`} />;
+  if (step === 2) return (
+    <form onSubmit={submit} className="space-y-4 rounded-xl border bg-card p-5" data-testid="rc-code-form">
+      <Field label={`6-digit code sent to ${f.email}`}><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required className="tnum text-center text-xl tracking-[0.5em]" data-testid="rc-code" /></Field>
+      <Button type="submit" className="w-full" disabled={busy || code.length !== 6} data-testid="rc-code-submit">{busy ? "Submitting…" : "Confirm & submit club"}</Button>
+      <button type="button" onClick={() => { setStep(1); setReload((x) => x + 1); }} className="w-full text-sm text-primary" data-testid="rc-back">Change details or send a new code</button>
+    </form>
+  );
+  return (
+    <form onSubmit={sendCode} className="grid gap-4 rounded-xl border bg-card p-5 sm:grid-cols-2" data-testid="register-club-form">
+      <div className="sm:col-span-2"><Field label="Club name"><Input value={f.name} onChange={set("name")} required minLength={3} data-testid="rc-name" /></Field></div>
+      <div className="sm:col-span-2"><Field label="Club logo" hint="JPG, PNG or WEBP, under 5 MB"><Input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setLogo(e.target.files?.[0] || null)} required data-testid="rc-logo-file" /></Field></div>
+      <Field label="Club email ID" hint="A code is sent here to confirm it"><Input type="email" value={f.email} onChange={set("email")} required data-testid="rc-email" /></Field>
+      <Field label="WhatsApp number"><Input value={f.whatsapp} onChange={set("whatsapp")} required minLength={8} data-testid="rc-whatsapp" /></Field>
+      <Field label="President name"><Input value={f.president_name} onChange={set("president_name")} required data-testid="rc-president" /></Field>
+      <Field label="State"><select value={f.state_id} onChange={set("state_id")} className={SEL} data-testid="rc-state">
+        <option value="">Select</option>{states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      <div className="sm:col-span-2"><Captcha onChange={onCap} reloadKey={reload} /></div>
+      <Button type="submit" disabled={busy} className="sm:col-span-2" data-testid="rc-send-code">{busy ? "Sending…" : "Send email code"}</Button>
+    </form>
+  );
+}
+
+export function RegisterClub() {
+  const { user, loading } = useAuth();
   const [states, setStates] = useState([]);
+  useEffect(() => { api.get("/states").then((r) => setStates(r.data)).catch(() => {}); }, []);
+  if (loading) return <Spinner />;
+  return (
+    <div className="px-4 py-6" data-testid="register-club-page">
+      <PageHeader title="Register your club" sub="Non-NEAR clubs are approved by a NEAR affiliated club or the NERM website moderator." />
+      {user ? <MemberClubForm states={states} /> : <GuestClubForm states={states} />}
+    </div>
+  );
+}
+
+function MemberClubForm({ states }) {
+  const [f, setF] = useState(BLANK);
   const [mine, setMine] = useState([]);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => api.get("/me/club-submissions").then((r) => setMine(r.data)).catch(() => {}), []);
-  useEffect(() => { api.get("/states").then((r) => setStates(r.data)); load(); }, [load]);
+  useEffect(() => { load(); }, [load]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
     e.preventDefault();
@@ -27,8 +89,7 @@ export function RegisterClub() {
     catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
   };
   return (
-    <div className="px-4 py-6">
-      <PageHeader title="Register your club" sub="Non-NEAR clubs are approved by a NEAR affiliated club or the NERM website moderator." />
+    <>
       <form onSubmit={submit} className="grid gap-4 rounded-xl border bg-card p-5 sm:grid-cols-2" data-testid="register-club-form">
         <div className="sm:col-span-2"><Field label="Club name"><Input value={f.name} onChange={set("name")} required minLength={3} data-testid="rc-name" /></Field></div>
         <div className="sm:col-span-2"><ImageUpload label="Club logo" path={f.logo_path} purpose="club_submission_logo" onUploaded={(p) => setF({ ...f, logo_path: p })} testId="rc-logo" /></div>
@@ -45,7 +106,7 @@ export function RegisterClub() {
           <p className="flex-1 font-medium">{c.name}</p>
           <span className={`rounded-full px-2 py-0.5 text-xs capitalize ${TONE[c.status] || ""}`}>{c.status === "active" ? "approved" : c.status}</span>
         </div>))}</div>}
-    </div>
+    </>
   );
 }
 
