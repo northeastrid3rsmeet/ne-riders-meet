@@ -19,12 +19,46 @@ from core import audit, current_user, db, new_id, now, now_iso, require
 from logic import confirm_booking, push_history
 from notify_mail import payment_verified
 
-router = APIRouter(prefix="/api")
 log = logging.getLogger("nerm.pay")
 P = {"_id": 0}
 RZP_API = "https://api.razorpay.com/v1"
 SBI_KEYS = ("SBI_EPAY_MERCHANT_ID", "SBI_EPAY_ENCRYPTION_KEY", "SBI_EPAY_PAYMENT_URL", "SBI_EPAY_STATUS_URL")
+GATEWAY_KEYS = ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", *SBI_KEYS, "SBI_EPAY_AGGREGATOR_ID")
 PAYABLE = ("payment_pending", "slot_hold")
+CFG: dict[str, str] = {}
+
+
+def _box() -> bytes:
+    return hashlib.sha256((os.environ["JWT_SECRET"] + ":nerm-pay").encode()).digest()
+
+
+def seal(v: str) -> str:
+    nonce = os.urandom(12)
+    c = AES.new(_box(), AES.MODE_GCM, nonce=nonce)
+    ct, tag = c.encrypt_and_digest(v.encode())
+    return base64.b64encode(nonce + tag + ct).decode()
+
+
+def unseal(v: str) -> str:
+    raw = base64.b64decode(v)
+    return AES.new(_box(), AES.MODE_GCM, nonce=raw[:12]).decrypt_and_verify(raw[28:], raw[12:28]).decode()
+
+
+async def load_cfg():
+    doc = await db.pay_config.find_one({"id": "gateways"}, P) or {}
+    CFG.clear()
+    for k, v in (doc.get("values") or {}).items():
+        try:
+            CFG[k] = unseal(v)
+        except Exception:
+            log.error("stored gateway value %s could not be read", k)
+
+
+def cfg(name: str, default: str = "") -> str:
+    return os.environ.get(name) or CFG.get(name) or default
+
+
+router = APIRouter(prefix="/api", dependencies=[Depends(load_cfg)])
 
 
 async def settings() -> dict:
@@ -32,24 +66,50 @@ async def settings() -> dict:
 
 
 def rzp_configured() -> bool:
-    return bool(os.environ.get("RAZORPAY_KEY_ID") and os.environ.get("RAZORPAY_KEY_SECRET"))
+    return bool(cfg("RAZORPAY_KEY_ID") and cfg("RAZORPAY_KEY_SECRET"))
 
 
 def sbi_configured() -> bool:
-    return all(os.environ.get(k) for k in SBI_KEYS)
+    return all(cfg(k) for k in SBI_KEYS)
 
 
 async def methods() -> dict:
     s = await settings()
     return {"manual": s.get("manual_payment_enabled", True) is not False,
             "razorpay": {"enabled": bool(s.get("razorpay_enabled")) and rzp_configured(), "switched_on": bool(s.get("razorpay_enabled")),
-                         "configured": rzp_configured(), "webhook_secret": bool(os.environ.get("RAZORPAY_WEBHOOK_SECRET"))},
+                         "configured": rzp_configured(), "webhook_secret": bool(cfg("RAZORPAY_WEBHOOK_SECRET")),
+                         "key_id_hint": (cfg("RAZORPAY_KEY_ID")[:12] + "…") if cfg("RAZORPAY_KEY_ID") else ""},
             "sbi_epay": {"enabled": bool(s.get("sbi_epay_enabled")) and sbi_configured(), "switched_on": bool(s.get("sbi_epay_enabled")),
                          "configured": sbi_configured()}}
 
 
 @router.get("/payments/methods")
 async def payment_methods():
+    return await methods()
+
+
+class MethodsIn(BaseModel):
+    razorpay_enabled: bool | None = None
+    sbi_epay_enabled: bool | None = None
+    manual_payment_enabled: bool | None = None
+    keys: dict[str, str] = Field(default_factory=dict)
+
+
+@router.put("/admin/payment-methods")
+async def save_methods(body: MethodsIn, user=Depends(require("finance_admin", "registration_admin"))):
+    bad = [k for k in body.keys if k not in GATEWAY_KEYS]
+    if bad:
+        raise HTTPException(400, f"Unknown setting {bad[0]}")
+    flags = {k: v for k, v in body.model_dump(exclude={"keys"}).items() if v is not None}
+    if flags:
+        await db.settings.update_one({"id": "site"}, {"$set": flags}, upsert=True)
+    new = {k: v.strip() for k, v in body.keys.items() if v and v.strip()}
+    if any(len(v) > 500 for v in new.values()):
+        raise HTTPException(400, "A value is too long")
+    if new:
+        await db.pay_config.update_one({"id": "gateways"}, {"$set": {f"values.{k}": seal(v) for k, v in new.items()} | {"updated_at": now_iso(), "updated_by": user["name"]}}, upsert=True)
+    await audit(user, "payment_methods.updated", "settings", "payments", after=flags | {"keys_saved": sorted(new)})
+    await load_cfg()
     return await methods()
 
 
@@ -108,7 +168,7 @@ async def mark_failed(booking_id: str, provider: str, reason: str):
 def rzp_auth():
     if not rzp_configured():
         raise HTTPException(503, "Razorpay is not set up yet")
-    return (os.environ["RAZORPAY_KEY_ID"], os.environ["RAZORPAY_KEY_SECRET"])
+    return (cfg("RAZORPAY_KEY_ID"), cfg("RAZORPAY_KEY_SECRET"))
 
 
 async def rzp(method: str, path: str, **kw) -> dict:
@@ -135,7 +195,7 @@ async def rzp_order(booking_id: str, user=Depends(current_user)):
     o = await rzp("POST", "/orders", json={"amount": paise, "currency": "INR", "receipt": b["ref"][:40], "notes": {"booking_id": b["id"]}})
     await db.pay_orders.insert_one({"id": new_id(), "provider": "razorpay", "order_id": o["id"], "booking_id": b["id"], "user_id": user["id"],
                                     "amount_paise": paise, "status": "created", "created_at": now_iso()})
-    return {"key_id": os.environ["RAZORPAY_KEY_ID"], "order_id": o["id"], "amount": paise, "currency": "INR",
+    return {"key_id": cfg("RAZORPAY_KEY_ID"), "order_id": o["id"], "amount": paise, "currency": "INR",
             "name": user["name"], "email": user["email"], "phone": user.get("phone", ""), "description": f"NERM booking {b['ref']}"}
 
 
@@ -192,7 +252,7 @@ async def rzp_failed(body: RzpFail, user=Depends(current_user)):
 
 @router.post("/payments/razorpay/webhook")
 async def rzp_webhook(request: Request, x_razorpay_signature: str | None = Header(None), x_razorpay_event_id: str | None = Header(None)):
-    secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET")
+    secret = cfg("RAZORPAY_WEBHOOK_SECRET")
     if not secret:
         raise HTTPException(503, "Webhook not configured")
     raw = await request.body()
@@ -213,7 +273,7 @@ async def rzp_webhook(request: Request, x_razorpay_signature: str | None = Heade
 
 # ---------- SBI ePay (Aggregator Hosted) ----------
 def sbi_key() -> bytes:
-    k = os.environ["SBI_EPAY_ENCRYPTION_KEY"].encode()
+    k = cfg("SBI_EPAY_ENCRYPTION_KEY").encode()
     if len(k) not in (16, 24, 32):
         raise HTTPException(503, "SBI ePay key format needs checking against the SBI kit")
     return k
@@ -251,26 +311,26 @@ async def sbi_start(booking_id: str, request: Request, user=Depends(current_user
     order_no = f"NERM{new_id().replace('-', '')[:16].upper()}"
     amount = Decimal(str(b["amount"])).quantize(Decimal("0.01"))
     ret = f"{origin}/api/payments/sbi-epay/return"
-    mid = os.environ["SBI_EPAY_MERCHANT_ID"]
-    packet = "|".join([mid, "DOM", "IN", "INR", f"{amount}", "NA", ret, ret, os.environ.get("SBI_EPAY_AGGREGATOR_ID", "SBIEPAY"),
+    mid = cfg("SBI_EPAY_MERCHANT_ID")
+    packet = "|".join([mid, "DOM", "IN", "INR", f"{amount}", "NA", ret, ret, cfg("SBI_EPAY_AGGREGATOR_ID", "SBIEPAY"),
                        order_no, user["id"][:20], "NB", "ONLINE", "ONLINE"])
     await db.pay_orders.insert_one({"id": new_id(), "provider": "sbi_epay", "order_id": order_no, "booking_id": b["id"], "user_id": user["id"],
                                     "amount": float(amount), "origin": origin, "status": "created", "created_at": now_iso()})
-    return {"action": os.environ["SBI_EPAY_PAYMENT_URL"], "fields": {"EncryptTrans": sbi_encrypt(packet), "merchIdVal": mid}}
+    return {"action": cfg("SBI_EPAY_PAYMENT_URL"), "fields": {"EncryptTrans": sbi_encrypt(packet), "merchIdVal": mid}}
 
 
 async def sbi_double_verify(order_no: str) -> dict:
-    mid = os.environ["SBI_EPAY_MERCHANT_ID"]
+    mid = cfg("SBI_EPAY_MERCHANT_ID")
     async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.post(os.environ["SBI_EPAY_STATUS_URL"], data={"queryRequest": f"|{mid}|{order_no}",
-                                                                   "aggregatorId": os.environ.get("SBI_EPAY_AGGREGATOR_ID", "SBIEPAY"), "merchantId": mid})
+        r = await c.post(cfg("SBI_EPAY_STATUS_URL"), data={"queryRequest": f"|{mid}|{order_no}",
+                                                            "aggregatorId": cfg("SBI_EPAY_AGGREGATOR_ID", "SBIEPAY"), "merchantId": mid})
         r.raise_for_status()
     return sbi_fields(r.text.strip())
 
 
 @router.post("/payments/sbi-epay/return")
 async def sbi_return(encData: str = Form(...), merchIdVal: str = Form(...)):
-    if not sbi_configured() or merchIdVal != os.environ["SBI_EPAY_MERCHANT_ID"]:
+    if not sbi_configured() or merchIdVal != cfg("SBI_EPAY_MERCHANT_ID"):
         raise HTTPException(400, "Unknown merchant")
     order, outcome = None, "pending"
     try:

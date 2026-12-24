@@ -91,5 +91,14 @@ P2: indexes, error/retry states, 401 handling, health endpoint, editable colour 
 - Digital Rider ID + pass card: no motorcycle, DL number, club logo top-right, QR centred at bottom.
 - Ride detail page /rides/:id (GET /api/rides/{id}): route, rules, map link (or auto Google Maps directions), joined riders; ride form has route/rules/map_url.
 - Admin: grouped sidebar, phone slide-out admin menu, to-do cards (/api/admin/todos, refreshed every 30s), club moderator home with quick actions (/register?type=club opens bulk booking).
+
+
+## 2026-12-24 (round 11)
+- Rider ID now NERM-<first 4 of DL, e.g. TR01>-<5 random>; international NERM-<CC>00-…; no/invalid DL -> state code + 00. District picker removed. Startup migration refreshes all IDs (old kept in legacy_codes).
+- Payments (routes_pay.py): Razorpay Standard Checkout (server order, signature verify, capture, webhook /api/payments/razorpay/webhook) and SBI ePay Aggregator-Hosted (AES packet, return + double verification; response indexes must be checked against SBI kit). Keys entered in Admin > Payments > Payment methods (stored AES-GCM encrypted in db.pay_config; env vars override), switches via PUT /api/admin/payment-methods (finance or registration admin). Failed/abandoned online payments -> booking status slot_hold (slots kept); admin actions confirm / reissue payment / reissue slot / edit (POST /api/admin/bookings/{id}/payment-admin). Manual UPI/bank can be switched off.
+- Clubs: edit, archive (delete) + restore; email & president fields; Excel import of NEAR clubs with template + moderator logins + welcome emails; bulk "create logins for all NEAR clubs".
+- New footer (event CTA with host logo, brand, social icons, explore, contact).
+- Open (iteration 12): duplicate gateway orders/charges, rehold ignores capacity, welcome email failures not surfaced, settlement vs edited amount, webhook retry after transient failure, SBI outage reconciliation, rider payment desk hidden on slot_hold, ensure_club_login role/club overwrite, import activating pending/non-NEAR clubs, club-scoped finance scope, other medium items.
+
 - Open (iteration 11): state SPOC scope for solo/international, ensure_club_login role/password/otp issues, registration category not updated after country change, full country list, member photos on ride roster, moderator member count, to-do destination filters, Digital ID QR at gate, pass club logo after membership revoked, payments to-do for non-finance admins, indexes, club login IDs without district, moderator home without event, invented default ride rules, ID page lookup error.
 

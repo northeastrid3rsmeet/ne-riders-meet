@@ -32,6 +32,12 @@ async def expire_overdue():
     overdue = await db.bookings.find({"status": "payment_pending", "payment_deadline": {"$lt": now_iso()}},
                                      NO_ID).to_list(500)
     for b in overdue:
+        if await db.pay_orders.find_one({"booking_id": b["id"]}, {"_id": 1}):
+            res = await db.bookings.update_one({"id": b["id"], "status": "payment_pending"}, {"$set": {
+                "status": "slot_hold", "hold_reason": "Online payment was started but not completed before the deadline"}})
+            if res.modified_count:
+                await push_history(b["id"], "slot_hold", "Online payment not completed – slot kept on hold for the NERM team", None)
+            continue
         await db.bookings.update_one({"id": b["id"], "status": "payment_pending"}, {"$set": {"status": "expired"}})
         await db.registrations.update_many({"booking_id": b["id"], "status": "PAYMENT_PENDING"},
                                            {"$set": {"status": "EXPIRED", "updated_at": now_iso()}, "$unset": {"active_key": ""}})

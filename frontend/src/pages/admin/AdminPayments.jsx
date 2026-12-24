@@ -15,30 +15,52 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 const B_STATUSES = ["payment_review", "slot_hold", "payment_pending", "awaiting_verification", "confirmed", "expired", "cancelled", "rejected", "refund_pending", "refunded"];
 const LABEL = { payment_review: "Payment under review", slot_hold: "Slot on hold (payment failed)", payment_pending: "Awaiting payment", awaiting_verification: "Awaiting verification", confirmed: "Confirmed", expired: "Expired", cancelled: "Cancelled", rejected: "Rejected", refund_pending: "Refund pending", refunded: "Refunded" };
 
+const KEY_FIELDS = {
+  razorpay: [["RAZORPAY_KEY_ID", "Key ID (rzp_live_… or rzp_test_…)"], ["RAZORPAY_KEY_SECRET", "Key secret"], ["RAZORPAY_WEBHOOK_SECRET", "Webhook secret"]],
+  sbi: [["SBI_EPAY_MERCHANT_ID", "Merchant ID"], ["SBI_EPAY_ENCRYPTION_KEY", "Encryption key"], ["SBI_EPAY_AGGREGATOR_ID", "Aggregator ID (usually SBIEPAY)"],
+    ["SBI_EPAY_PAYMENT_URL", "Payment page URL (from SBI kit)"], ["SBI_EPAY_STATUS_URL", "Status query URL (from SBI kit)"]],
+};
+
+function KeyForm({ fields, onSave, testId }) {
+  const [v, setV] = useState({});
+  const [open, setOpen] = useState(false);
+  if (!open) return <Button size="sm" variant="outline" className="mt-3" onClick={() => setOpen(true)} data-testid={`${testId}-keys-open`}>Add / change keys</Button>;
+  return (
+    <div className="mt-3 space-y-2" data-testid={`${testId}-keys`}>
+      {fields.map(([k, l]) => <Field key={k} label={l}><Input type={/SECRET|KEY$/.test(k) && k !== "RAZORPAY_KEY_ID" ? "password" : "text"} autoComplete="off" value={v[k] || ""}
+        onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder="leave empty to keep the saved value" data-testid={`${testId}-${k.toLowerCase()}`} /></Field>)}
+      <div className="flex gap-2"><Button size="sm" onClick={async () => { if (await onSave({ keys: v })) { setV({}); setOpen(false); } }} data-testid={`${testId}-keys-save`}>Save keys</Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Close</Button></div>
+      <p className="text-[11px] text-muted-foreground">Saved keys are stored encrypted on the server and are never shown again.</p>
+    </div>
+  );
+}
+
 function MethodsCard() {
   const [m, setM] = useState(null);
   const load = useCallback(() => api.get("/payments/methods").then((r) => setM(r.data)).catch(() => {}), []);
   useEffect(() => { load(); }, [load]);
   const save = async (patch) => {
-    try { const cur = (await api.get("/admin/settings")).data; await api.put("/admin/settings", { ...cur, ...patch }); toast.success("Payment methods saved"); load(); } catch (e) { toast.error(errMsg(e)); }
+    try { setM((await api.put("/admin/payment-methods", patch)).data); toast.success("Payment methods saved"); return true; } catch (e) { toast.error(errMsg(e)); return false; }
   };
   if (!m) return null;
   const hook = `${window.location.origin}/api/payments/razorpay/webhook`;
-  const Row = ({ title, on, onChange, keys, note, testId }) => (
+  const Row = ({ title, on, onChange, keys, note, testId, fields }) => (
     <div className="rounded-lg border bg-card p-4 text-sm" data-testid={testId}>
       <div className="flex items-start justify-between gap-3"><p className="font-semibold">{title}</p><Switch checked={on} onCheckedChange={onChange} data-testid={`${testId}-switch`} /></div>
-      {keys !== undefined && <p className="mt-2">Keys: <b className={keys ? "text-[#3b6e44]" : "text-[#854d0e]"}>{keys ? "added" : "not added yet"}</b></p>}
-      <p className="mt-1 text-xs text-muted-foreground">{note}</p>
+      {keys !== undefined && <p className="mt-2">Keys: <b className={keys ? "text-[#3b6e44]" : "text-[#854d0e]"} data-testid={`${testId}-keys-status`}>{keys ? "added" : "not added yet"}</b></p>}
+      <p className="mt-1 break-words text-xs text-muted-foreground">{note}</p>
+      {fields && <KeyForm fields={fields} onSave={save} testId={testId} />}
     </div>
   );
   return (
     <div className="mb-6" data-testid="payment-methods">
       <p className="mb-2 text-sm font-semibold">Payment methods</p>
       <div className="grid gap-3 md:grid-cols-3">
-        <Row title="Razorpay (UPI, cards, netbanking)" on={m.razorpay.switched_on} onChange={(v) => save({ razorpay_enabled: v })} keys={m.razorpay.configured} testId="pm-razorpay"
-          note={m.razorpay.configured ? `Auto-captures and confirms instantly. Webhook URL for Razorpay: ${hook}` : "Ready. Add your Razorpay Key ID, Key Secret and webhook secret (ask in the Emergent chat – they are stored securely), then switch it on."} />
-        <Row title="SBI ePay" on={m.sbi_epay.switched_on} onChange={(v) => save({ sbi_epay_enabled: v })} keys={m.sbi_epay.configured} testId="pm-sbi"
-          note="Ready for SBI's merchant ID, encryption key and payment/status URLs. It must be tested on SBI's test system before going live." />
+        <Row title="Razorpay (UPI, cards, netbanking)" on={m.razorpay.switched_on} onChange={(v) => save({ razorpay_enabled: v })} keys={m.razorpay.configured} testId="pm-razorpay" fields={KEY_FIELDS.razorpay}
+          note={`Auto-captures and confirms instantly. In Razorpay, turn on auto-capture and add the webhook ${hook} (events payment.captured, payment.failed).${m.razorpay.key_id_hint ? ` Saved key: ${m.razorpay.key_id_hint}` : ""}`} />
+        <Row title="SBI ePay" on={m.sbi_epay.switched_on} onChange={(v) => save({ sbi_epay_enabled: v })} keys={m.sbi_epay.configured} testId="pm-sbi" fields={KEY_FIELDS.sbi}
+          note="Enter the details from SBI's merchant kit. Test on SBI's test system before switching on for riders." />
         <Row title="UPI / bank transfer (manual check)" on={m.manual} onChange={(v) => save({ manual_payment_enabled: v })} testId="pm-manual"
           note="Riders upload a payment screenshot and finance verifies it here." />
       </div>
