@@ -24,6 +24,9 @@ import AdminClubs from "@/pages/admin/AdminClubs";
 import AdminMembers from "@/pages/admin/AdminMembers";
 import AdminContent, { AdminAudit, AdminReports } from "@/pages/admin/AdminContent";
 import AdminTemplates from "@/pages/admin/AdminTemplates";
+import AdminStore from "@/pages/admin/AdminStore";
+import AdminDownloads from "@/pages/admin/AdminDownloads";
+import Store from "@/pages/Store";
 import GateScanner from "@/pages/admin/GateScanner";
 import Gallery from "@/pages/Gallery";
 import Sponsors from "@/pages/Sponsors";
@@ -51,6 +54,7 @@ export default function App() {
             <Route path="/profile" element={<Private><Profile /></Private>} />
             <Route path="/id-card" element={<Private><DigitalId /></Private>} />
             <Route path="/register" element={<Private><Register /></Private>} />
+            <Route path="/store" element={<Store />} />
             <Route path="/bookings" element={<Private><Bookings /></Private>} />
             <Route path="/bookings/:id/confirmed" element={<Private><RegistrationConfirmed /></Private>} />
             <Route path="/bookings/:id" element={<Private><BookingDetail /></Private>} />
@@ -71,11 +75,13 @@ export default function App() {
               <Route path="/admin/members" element={<AdminMembers />} />
               <Route path="/admin/content" element={<AdminContent />} />
               <Route path="/admin/templates" element={<AdminTemplates />} />
+              <Route path="/admin/store" element={<AdminStore />} />
               <Route path="/admin/transfers" element={<AdminTransfers />} />
               <Route path="/admin/emails" element={<AdminEmails />} />
               <Route path="/admin/club-logins" element={<AdminClubLogins />} />
               <Route path="/admin/support" element={<AdminSupport />} />
               <Route path="/admin/reports" element={<AdminReports />} />
+              <Route path="/admin/downloads" element={<AdminDownloads />} />
               <Route path="/admin/audit" element={<AdminAudit />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
