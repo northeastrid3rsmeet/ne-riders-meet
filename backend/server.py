@@ -20,8 +20,10 @@ from routes_extras import router as extras_router
 from routes_gallery import router as gallery_router, seed_gallery
 from routes_nerm2 import router as nerm2_router
 from routes_pay import router as pay_router
+from routes_downloads import router as downloads_router
+from routes_store import router as store_router
 from notify_mail import resume_queued
-from storage import APP_NAME, put_object
+from storage import APP_NAME, get_object, migrate_blobs_to_disk
 from routes_public import router as public_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -83,9 +85,13 @@ INDEXES: dict[str, list[IndexModel]] = {
             IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
     "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
     "editions": [IndexModel([("year", DESCENDING)], name="year")],
+    "store_products": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
+    "store_orders": [IndexModel([("id", ASCENDING)], name="id", unique=True), IndexModel([("ref", ASCENDING)], name="ref", unique=True),
+                     IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time"),
+                     IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_time")],
 }
 
-LOGO = "https://customer-assets-wrfwihn1.emergentagent.net/job_a28c63c3-866e-4f38-b17d-6deba8f66891/artifacts/36bf329c1ff0874c_nermr-logo.png"
+LOGO = "/nerm-logo.png"
 IDENTITY_DEFAULT = {
     "identity_badge": "Core Identity",
     "identity_title": "The brands behind the movement",
@@ -108,6 +114,23 @@ HERO_DEFAULT = {
     "event_cta_member": "Register now",
     "event_cta_guest": "Create profile & register",
     "register_buttons_open": True,
+}
+FEE_DEFAULT = {
+    "register_fee_show": True,
+    "register_fee_eyebrow": "Registration fee",
+    "register_fee_title": "What your {total} covers",
+    "register_fee_badge": "Per rider · 3 days",
+    "register_fee_reg_show": True,
+    "register_fee_reg_label": "Registration",
+    "register_fee_reg_amount": "5,500",
+    "register_fee_reg_desc": "Event registration fee per rider.",
+    "register_fee_coupon_show": True,
+    "register_fee_coupon_label": "Food & Beverages coupon",
+    "register_fee_coupon_amount": "1,500",
+    "register_fee_coupon_desc": "Redeemable on Food & Beverages for 3 days.",
+    "register_fee_total_label": "Total",
+    "register_fee_total_desc": "Registration + F&B coupon.",
+    "register_fee_note": "Food & Beverages QR band will be shipped to your club address in advance.",
 }
 NE_STATES = [("AS", "Assam"), ("AR", "Arunachal Pradesh"), ("MN", "Manipur"), ("ML", "Meghalaya"), ("MZ", "Mizoram"),
              ("NL", "Nagaland"), ("SK", "Sikkim"), ("TR", "Tripura"), ("OT", "Outside North East")]
@@ -186,9 +209,9 @@ async def seed() -> None:
             "identity_badge": IDENTITY_DEFAULT["identity_badge"],
             "identity_title": IDENTITY_DEFAULT["identity_title"],
             "identity_text": IDENTITY_DEFAULT["identity_text"],
-            "identity_brands": IDENTITY_DEFAULT["identity_brands"], **HERO_DEFAULT})
+            "identity_brands": IDENTITY_DEFAULT["identity_brands"], **HERO_DEFAULT, **FEE_DEFAULT})
     existing = await db.settings.find_one({"id": "site"}, {"_id": 0}) or {}
-    missing_defaults = {k: v for k, v in {**IDENTITY_DEFAULT, **HERO_DEFAULT}.items() if k not in existing}
+    missing_defaults = {k: v for k, v in {**IDENTITY_DEFAULT, **HERO_DEFAULT, **FEE_DEFAULT}.items() if k not in existing}
     if existing and missing_defaults:
         await db.settings.update_one({"id": "site"}, {"$set": missing_defaults})
     if not await db.states.count_documents({}):
@@ -256,6 +279,8 @@ app.include_router(pay_router)
 app.include_router(admin_router)
 app.include_router(chat_router)
 app.include_router(gallery_router)
+app.include_router(store_router)
+app.include_router(downloads_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -266,7 +291,7 @@ async def startup():
     await ensure_indexes()
     await ensure_chat_indexes()
     await seed_gallery()
-    await migrate_logo()
+    await asyncio.to_thread(migrate_blobs_to_disk)
     await add_india_states()
     await migrate_rider_codes()
     host = await db.clubs.find_one({"name": {"$regex": "^Intrepidus Leones Tripura$", "$options": "i"}}, {"_id": 0, "id": 1, "name": 1})
@@ -299,31 +324,10 @@ async def migrate_rider_codes():
             logger.error("rider code migration %s: %s", u.get("id"), exc)
 
 
-async def migrate_logo():
-    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "logo_url": 1}) or {}
-    url = s.get("logo_url") or ""
-    if not url.startswith("https://customer-assets"):
-        return
-    try:
-        async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.get(url)
-        r.raise_for_status()
-        path = f"{APP_NAME}/public/site/logo-{new_id()}.png"
-        await asyncio.to_thread(put_object, path, r.content, r.headers.get("content-type", "image/png"))
-        await db.files.insert_one({"id": new_id(), "owner_id": "system", "storage_path": path, "purpose": "site_logo", "public": True,
-                                   "original_filename": "logo.png", "content_type": r.headers.get("content-type", "image/png"),
-                                   "size": len(r.content), "is_deleted": False, "created_at": now_iso()})
-        await db.settings.update_one({"id": "site"}, {"$set": {"logo_url": f"/api/public-files/{path}"}})
-    except Exception as exc:
-        logger.warning("logo migration failed: %s", exc)
-
-
 async def migrate_files():
-    from storage import get_object
     for f in await db.files.find({"is_deleted": False}, {"_id": 0, "storage_path": 1}).to_list(5000):
-        if not await db.file_blobs.find_one({"path": f["storage_path"]}, {"_id": 1}):
-            with suppress(Exception):
-                await asyncio.to_thread(get_object, f["storage_path"])
+        with suppress(Exception):
+            await asyncio.to_thread(get_object, f["storage_path"])
 
 
 @app.on_event("shutdown")
@@ -367,6 +371,7 @@ PAGE_TITLES = {
     "admin/payments": "Payments | Admin | North East Riders Meet",
     "admin/registrations": "Registrations | Admin | North East Riders Meet",
     "admin/reports": "Reports | Admin | North East Riders Meet",
+    "admin/downloads": "Downloads | Admin | North East Riders Meet",
     "admin/support": "Support | Admin | North East Riders Meet",
     "admin/transfers": "Transfers | Admin | North East Riders Meet",
     "admin/verification": "Verification | Admin | North East Riders Meet",
