@@ -231,6 +231,56 @@ function SiteSettings() {
           <UrlUpload label="Hero background image" value={f.hero_image_url} onChange={(v) => setF({ ...f, hero_image_url: v })} testId="hero-upload" />
         </div>
       </div>
+      <div className="grid gap-4 rounded-lg border p-4" data-testid="register-fee-box">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold">/register page fee breakdown (₹5,500 + ₹1,500 F&amp;B coupon)</p>
+            <p className="text-xs text-muted-foreground">Edit the amounts and wording, hide the whole card, or remove the ₹5,500 registration line / ₹1,500 F&amp;B coupon line. The total is added up automatically from the lines shown. Use {"{total}"} in the title to show the computed total.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium">{f.register_fee_show === false ? "Hidden" : "Shown"}</span>
+            <Switch checked={f.register_fee_show !== false} onCheckedChange={(v) => setF({ ...f, register_fee_show: v })} data-testid="fee-show-switch" aria-label="Show fee breakdown" />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Small label above the title"><Input value={f.register_fee_eyebrow ?? "Registration fee"} onChange={(e) => setF({ ...f, register_fee_eyebrow: e.target.value })} data-testid="f-register_fee_eyebrow" /></Field>
+          <Field label="Title ({total} = computed total)"><Input value={f.register_fee_title ?? "What your {total} covers"} onChange={(e) => setF({ ...f, register_fee_title: e.target.value })} data-testid="f-register_fee_title" /></Field>
+          <Field label="Badge (empty = hidden)"><Input value={f.register_fee_badge ?? "Per rider · 3 days"} onChange={(e) => setF({ ...f, register_fee_badge: e.target.value })} data-testid="f-register_fee_badge" /></Field>
+        </div>
+        <div className="rounded-md border bg-secondary/40 p-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold">Registration line (₹5,500)</p>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">{f.register_fee_reg_show === false ? "Removed" : "Shown"}</span>
+              <Switch checked={f.register_fee_reg_show !== false} onCheckedChange={(v) => setF({ ...f, register_fee_reg_show: v })} data-testid="fee-reg-show-switch" aria-label="Show registration fee line" />
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Label"><Input value={f.register_fee_reg_label ?? "Registration"} onChange={(e) => setF({ ...f, register_fee_reg_label: e.target.value })} data-testid="f-register_fee_reg_label" /></Field>
+            <Field label="Amount (₹)"><Input inputMode="decimal" value={f.register_fee_reg_amount ?? "5,500"} onChange={(e) => setF({ ...f, register_fee_reg_amount: e.target.value })} data-testid="f-register_fee_reg_amount" /></Field>
+            <Field label="Description (empty = hidden)"><Input value={f.register_fee_reg_desc ?? "Event registration fee per rider."} onChange={(e) => setF({ ...f, register_fee_reg_desc: e.target.value })} data-testid="f-register_fee_reg_desc" /></Field>
+          </div>
+        </div>
+        <div className="rounded-md border bg-secondary/40 p-3">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold">Food &amp; Beverages coupon line (₹1,500)</p>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">{f.register_fee_coupon_show === false ? "Removed" : "Shown"}</span>
+              <Switch checked={f.register_fee_coupon_show !== false} onCheckedChange={(v) => setF({ ...f, register_fee_coupon_show: v })} data-testid="fee-coupon-show-switch" aria-label="Show F&B coupon line" />
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Label"><Input value={f.register_fee_coupon_label ?? "Food & Beverages coupon"} onChange={(e) => setF({ ...f, register_fee_coupon_label: e.target.value })} data-testid="f-register_fee_coupon_label" /></Field>
+            <Field label="Amount (₹)"><Input inputMode="decimal" value={f.register_fee_coupon_amount ?? "1,500"} onChange={(e) => setF({ ...f, register_fee_coupon_amount: e.target.value })} data-testid="f-register_fee_coupon_amount" /></Field>
+            <Field label="Description"><Input value={f.register_fee_coupon_desc ?? "Redeemable on Food & Beverages for 3 days."} onChange={(e) => setF({ ...f, register_fee_coupon_desc: e.target.value })} data-testid="f-register_fee_coupon_desc" /></Field>
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Total label"><Input value={f.register_fee_total_label ?? "Total"} onChange={(e) => setF({ ...f, register_fee_total_label: e.target.value })} data-testid="f-register_fee_total_label" /></Field>
+          <Field label="Total description (empty = hidden)"><Input value={f.register_fee_total_desc ?? "Registration + F&B coupon."} onChange={(e) => setF({ ...f, register_fee_total_desc: e.target.value })} data-testid="f-register_fee_total_desc" /></Field>
+        </div>
+        <Field label="Note line at the bottom (empty = hidden)"><Input value={f.register_fee_note ?? "Food & Beverages QR band will be shipped to your club address in advance."} onChange={(e) => setF({ ...f, register_fee_note: e.target.value })} data-testid="f-register_fee_note" /></Field>
+      </div>
       <FormGrid spec={[...SITE, ["featured_event_id", "Event featured on home page", "select", events.map((e) => ({ value: e.id, label: e.title }))]]} value={f} onChange={setF} />
       <div className="grid gap-4 sm:grid-cols-2">
         <UrlUpload label="Logo" value={f.logo_url} onChange={(v) => setF({ ...f, logo_url: v })} testId="logo-upload" />
@@ -317,7 +367,7 @@ function SiteSettings() {
         <p className="font-semibold sm:col-span-2">Emails sent by the app (SOS alerts, password reset codes)</p>
         <Field label="Sender name"><Input value={f.email_from_name || ""} onChange={(e) => setF({ ...f, email_from_name: e.target.value })} placeholder="North East Riders Meet" data-testid="email-from-name" /></Field>
         <Field label="Reply-to email (replies go here)"><Input type="email" value={f.email_reply_to || ""} onChange={(e) => setF({ ...f, email_reply_to: e.target.value })} placeholder="team@nerm.online" data-testid="email-reply-to" /></Field>
-        <p className="text-xs text-muted-foreground sm:col-span-2">Emails are sent only from northeastridersmeet@gmail.com with this sender name (connected Gmail or the Gmail app password – see Email outbox).</p>
+        <p className="text-xs text-muted-foreground sm:col-span-2">Emails are sent only from the connected Gmail account with this sender name (connected Gmail or the Gmail app password – see Email outbox).</p>
       </div>
       <Button onClick={save} data-testid="settings-save">Save site content</Button>
     </div>
