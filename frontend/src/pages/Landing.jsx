@@ -168,7 +168,8 @@ export default function Landing() {
 
       <HomeVideo s={s} />
 
-      <section className="border-b bg-background py-16 lg:py-20" data-testid="home-stats-section">
+      <section className="border-b border-white/10 bg-[#2b1a0e] py-16 text-[#f4e7d3] lg:py-20" data-testid="home-stats-section">
+          <div className="tribal-zigzag -mt-16 mb-12 lg:-mt-20 lg:mb-16" />
           <div className={CONTAINER}>
             {stats.length > 0 && (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4" data-testid="home-stats">
@@ -181,7 +182,7 @@ export default function Landing() {
               </div>
             )}
             <div className={`grid items-stretch gap-4 md:grid-cols-2 ${stats.length > 0 ? "mt-6" : ""}`}>
-              <div className="[&>div]:h-full [&>div]:rounded-2xl"><ZoneCard /></div>
+              <div className="text-foreground [&>div]:h-full [&>div]:rounded-2xl"><ZoneCard /></div>
               {user ? <QuickActions /> : (
                 <div className="flex h-full flex-col justify-center rounded-2xl border bg-card p-6" data-testid="home-join-card">
                   <p className="font-display text-xl font-bold text-[var(--chocolate)]">{s.join_card_title || "Ride with your club"}</p>
@@ -193,9 +194,9 @@ export default function Landing() {
           </div>
       </section>
 
-      <section className="bg-background py-16 lg:py-20">
+      <section className="bg-[#2b1a0e] py-16 text-[#f4e7d3] lg:py-20">
         <div className={CONTAINER}>
-          <SectionHead eyebrow="How it works" title={s.steps_title || "From profile to gate in five steps"} center />
+          <SectionHead dark eyebrow="How it works" title={s.steps_title || "From profile to gate in five steps"} center />
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {stepsFrom(s).map(([title, text], i) => {
               const Icon = STEP_ICONS[i % STEP_ICONS.length];
@@ -291,10 +292,10 @@ export default function Landing() {
       )}
 
       {faqs.length > 0 && (
-        <section className="border-t bg-background py-16 lg:py-20">
+        <section className="border-t border-white/10 bg-[#2b1a0e] py-16 text-[#f4e7d3] lg:py-20">
           <div className={CONTAINER}>
-            <SectionHead eyebrow="FAQ" title={s.faq_title || "Common questions"} text="Quick answers before you register. Open any question to read the full guide." center />
-            <Accordion type="single" collapsible className="mx-auto mt-8 max-w-3xl rounded-2xl border bg-card px-4">
+            <SectionHead dark eyebrow="FAQ" title={s.faq_title || "Common questions"} text="Quick answers before you register. Open any question to read the full guide." center />
+            <Accordion type="single" collapsible className="mx-auto mt-8 max-w-3xl rounded-2xl border bg-card px-4 text-foreground">
               {faqs.map((f) => (
                 <AccordionItem key={f.id} value={f.id}>
                   <AccordionTrigger data-testid={`faq-${f.slug}`}>{f.title}</AccordionTrigger>
