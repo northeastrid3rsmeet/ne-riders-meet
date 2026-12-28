@@ -30,10 +30,15 @@ export function LiveSlots({ eventId }) {
         <div className="mt-4 space-y-2" data-testid="live-phases">
           {d.phases.map((p) => (
             <div key={p.id} className="rounded-lg border p-3 text-sm" data-testid={`live-phase-${p.id}`}>
-              <div className="flex items-center justify-between"><p className="font-semibold">{p.name}</p>
-                {p.sold_out ? <span className="rounded-full bg-[#991b1b] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white" data-testid={`live-phase-soldout-${p.id}`}>Sold out</span>
-                  : p.active && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">Open</span>}</div>
-              <p className="mt-1 text-xs text-muted-foreground">Sold {p.sold} · Awaiting payment {p.awaiting_payment} · In review {p.in_review} · Available {p.sold_out ? 0 : p.available ?? "no limit"}</p>
+              <div className="flex items-start justify-between gap-2"><p className="min-w-0 font-semibold">{p.name}</p>
+                {p.sold_out ? <span className="shrink-0 rounded-full bg-[#991b1b] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white" data-testid={`live-phase-soldout-${p.id}`}>Sold out</span>
+                  : p.active && <span className="shrink-0 rounded-full bg-primary/10 px-2 text-xs text-primary">Open</span>}</div>
+              <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
+                <span>Sold {p.sold}</span>
+                <span>Awaiting payment {p.awaiting_payment}</span>
+                <span>In review {p.in_review}</span>
+                <span>Available {p.sold_out ? 0 : p.available ?? "no limit"}</span>
+              </div>
               {p.capacity ? <div className="mt-2 h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary" style={{ width: `${Math.min(100, ((p.sold + p.awaiting_payment + p.in_review) / p.capacity) * 100)}%` }} /></div> : null}
             </div>
           ))}

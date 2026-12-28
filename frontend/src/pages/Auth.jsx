@@ -11,8 +11,8 @@ import { Input } from "@/components/ui/input";
 
 function AuthShell({ title, sub, children }) {
   return (
-    <div className="mx-auto flex max-w-md flex-col px-4 py-12">
-      <div className="tribal-frame rounded-xl border bg-card p-6 pt-8 shadow-sm sm:p-8 sm:pt-10">
+    <div className="mx-auto flex max-w-md flex-col px-4 py-3 sm:py-12">
+      <div className="tribal-frame rounded-xl border bg-card p-5 pt-5 shadow-sm sm:p-8 sm:pt-10">
         <div className="flex justify-center"><Logo className="h-20" /></div>
         <h1 className="font-display mt-4 text-center text-2xl font-bold text-[var(--chocolate)]">{title}</h1>
         <p className="mt-1 text-center text-sm text-muted-foreground">{sub}</p>
@@ -132,9 +132,9 @@ function RiderLogin() {
   };
   return (
     <>
-      <form onSubmit={submit} className="space-y-4" data-testid="login-form">
+      <form onSubmit={submit} noValidate className="space-y-4" data-testid="login-form">
         <Field label="NERM Rider ID or email" id="ident">
-          <Input id="ident" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })}
+          <Input id="ident" type="email" value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })}
             placeholder="NERM-TR-01-7K3QX or you@email.com" required data-testid="login-identifier-input" />
         </Field>
         <Field label="Password" id="pw">
@@ -155,7 +155,7 @@ function RiderLogin() {
 const SEL = "h-10 w-full rounded-md border bg-background px-3 text-sm";
 
 export function Signup() {
-  const { signIn } = useAuth();
+  const { signIn, site } = useAuth();
   const [form, setForm] = useState({ name: "", email: "", phone: "", password: "", confirm: "", admin_setup_code: "", dl_number: "", emergency: "", blood_group: "", state_id: "", club_id: "", country: "India", country_code: "IN", district_code: "", district: "" });
   const [photo, setPhoto] = useState(null);
   const [states, setStates] = useState([]);
@@ -217,7 +217,7 @@ export function Signup() {
           <Field label="Emergency number" id="em"><Input id="em" value={form.emergency} onChange={set("emergency")} required data-testid="signup-emergency-input" /></Field>
           <Field label="Blood group" id="bg"><select id="bg" value={form.blood_group} onChange={set("blood_group")} required className="h-10 w-full rounded-md border bg-background px-3 text-sm" data-testid="signup-blood-select">
             <option value="">Select</option>{["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((b) => <option key={b}>{b}</option>)}</select></Field>
-          <RegionFields f={form} setF={setForm} states={states} prefix="signup" />
+          <RegionFields f={form} setF={setForm} states={states} extraCountries={site?.settings?.extra_countries} prefix="signup" />
           <Field label="Your club" id="cl" hint="Your club moderator approves the request"><select id="cl" value={form.club_id} onChange={set("club_id")} className={SEL} data-testid="signup-club-select">
             <option value="">No club / solo rider</option>{clubs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         </div>

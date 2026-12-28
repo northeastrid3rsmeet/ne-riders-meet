@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, Camera, IdCard, Loader2, Ticket } from "lucide-react";
 import { api, errMsg, fmtDate, uploadFile } from "@/lib/api";
@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 function Header({ user, refresh }) {
+  const navigate = useNavigate();
   const ref = useRef();
   const [busy, setBusy] = useState(false);
   const pick = async (e) => {
@@ -44,8 +45,8 @@ function Header({ user, refresh }) {
           <p className="tnum mt-1 text-sm font-semibold tracking-wider text-[#fde7c2]" data-testid="profile-rider-code">{user.rider_code}</p>
           <p className="mt-1 text-sm text-white/85">{user.club_name ? `Member of ${user.club_name}` : "Independent rider"}</p>
         </div>
-        <Button asChild variant="secondary" className="bg-[var(--chocolate)] text-[var(--mustard)] hover:bg-[#2b1a0e]" data-testid="view-digital-id">
-          <Link to="/id-card"><IdCard className="mr-2 h-4 w-4" />View Digital ID</Link>
+        <Button variant="secondary" className="bg-[var(--chocolate)] text-[var(--mustard)] hover:bg-[#2b1a0e]" data-testid="view-digital-id" onClick={() => navigate("/id-card")}>
+          <IdCard className="mr-2 h-4 w-4" />View Digital ID
         </Button>
       </div>
     </div>
@@ -53,11 +54,14 @@ function Header({ user, refresh }) {
 }
 
 function MyNerm({ user }) {
+  const navigate = useNavigate();
+  const { site } = useAuth();
+  const registerOpen = site?.settings?.register_buttons_open !== false;
   const [regs, setRegs] = useState(null);
   useEffect(() => { api.get("/me/registrations").then((r) => setRegs(r.data)); }, []);
   if (!regs) return <Spinner />;
-  if (!regs.length) return <Empty title="You haven't registered for NERM yet" text="Register for this year's meet in a few steps."
-    action={<Button asChild data-testid="mynerm-register"><Link to="/register">Register now</Link></Button>} />;
+  if (!regs.length) return <Empty title="You haven't registered for NERM yet" text={registerOpen ? "Register for this year's meet in a few steps." : "Registrations are closed for now."}
+    action={registerOpen ? <Button data-testid="mynerm-register" onClick={() => navigate("/register")}>Register now</Button> : null} />;
   return (
     <div className="space-y-6">
       {regs.map((r) => (
@@ -78,7 +82,7 @@ function MyNerm({ user }) {
               {r.status === "NEEDS_INFORMATION" && (
                 <Button size="sm" onClick={async () => { await api.post(`/registrations/${r.id}/resubmit`); toast.success("Resubmitted for verification"); setRegs(null); api.get("/me/registrations").then((x) => setRegs(x.data)); }} data-testid={`resubmit-${r.id}`}>I've updated my details – resubmit</Button>
               )}
-              <Button asChild variant="ghost" size="sm"><Link to="/register">Register for a friend</Link></Button>
+              {registerOpen && <Button variant="ghost" size="sm" onClick={() => navigate("/register")}>Register for a friend</Button>}
               {r.status === "CONFIRMED" && <TransferButton reg={r} />}
               {["PENDING_VERIFICATION", "NEEDS_INFORMATION", "VERIFIED", "PAYMENT_PENDING"].includes(r.status) && (
                 <Button size="sm" variant="ghost" className="text-destructive" data-testid={`withdraw-${r.id}`} onClick={async () => {

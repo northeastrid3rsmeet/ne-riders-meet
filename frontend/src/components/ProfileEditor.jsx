@@ -3,6 +3,7 @@ import { Plus, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { Field, StatusPill } from "@/components/common";
+import { useAuth } from "@/context/AuthContext";
 import { idPreview, RegionFields } from "@/components/RegionFields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +54,7 @@ function ListEditor({ title, items, setItems, fields, addLabel, testId }) {
 export default function ProfileEditor({ profile, onSave, showConsent = true, adminMode = false }) {
   const [f, setF] = useState(profile);
   const [states, setStates] = useState([]);
+  const { site } = useAuth();
   const [clubs, setClubs] = useState([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setF(profile); }, [profile]);
@@ -89,7 +91,7 @@ export default function ProfileEditor({ profile, onSave, showConsent = true, adm
         <Field label="Driving licence number"><Input value={f.dl_number || ""} onChange={(e) => setF({ ...f, dl_number: e.target.value.toUpperCase() })} data-testid="pf-dl" /></Field>
         <Field label="T-shirt size"><Pick value={f.tshirt_size} onChange={set("tshirt_size")} placeholder="Select" testId="pf-tshirt"
           options={TSHIRT.map((v) => ({ value: v, label: v }))} /></Field>
-        <RegionFields f={f} setF={setF} states={states} prefix="pf" />
+        <RegionFields f={f} setF={setF} states={states} extraCountries={site?.settings?.extra_countries} prefix="pf" />
         <p className="self-end pb-2 text-xs text-muted-foreground" data-testid="pf-id-preview">Your NERM ID follows this: <b>{idPreview(f, states).replace("XXXXX", (f.rider_code || "").split("-").pop() || "XXXXX")}</b></p>
         <Field label="City / town"><Input value={f.city || ""} onChange={set("city")} data-testid="pf-city" /></Field>
         <Field label="PIN code"><Input value={f.pincode || ""} onChange={set("pincode")} data-testid="pf-pincode" /></Field>

@@ -72,6 +72,7 @@ export const ROLE_LABELS = {
   coordinator: "Country/District Coordinator",
   gate_scanner: "Gate Scanner",
   auditor: "Auditor (read-only)",
+  live_chat_support: "Live Chat Support",
 };
 
 export const hasRole = (user, ...roles) =>

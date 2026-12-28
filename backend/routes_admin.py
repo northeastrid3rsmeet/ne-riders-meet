@@ -6,9 +6,9 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from core import ROLES, audit, csv_safe, current_user, db, mod_clubs, spoc_states, has_role, hash_pw, is_staff, new_id, now_iso, paging, public_user, require
+from core import ROLES, audit, csv_safe, current_user, db, mod_clubs, normalize_identity_brands, spoc_states, has_role, hash_pw, is_staff, new_id, now_iso, paging, public_user, require
 from logic import ACTIVE_REG, confirm_booking, event_or_404, expire_overdue, profile_missing, push_history, recalc_amount, refresh_booking
-from notify_mail import payment_verified, registration_verified
+from notify_mail import DEFAULT_SITE_URL, DEFAULTS as EMAIL_TPL_DEFAULTS, payment_verified, registration_verified, render_email
 from routes_public import ProfileIn, apply_profile, booking_detail
 
 router = APIRouter(prefix="/api/admin")
@@ -534,7 +534,7 @@ async def delete_edition(eid: str, user=Depends(REG_ADMIN)):
 
 # ---------- users / roles ----------
 @router.get("/users")
-async def users(q: str | None = None, role: str | None = None, club_id: str | None = None, pg=Depends(paging),
+async def users(q: str | None = None, role: str | None = None, club_id: str | None = None, status: str | None = None, pg=Depends(paging),
                 user=Depends(REG_ADMIN)):
     m = {}
     if q:
@@ -542,6 +542,12 @@ async def users(q: str | None = None, role: str | None = None, club_id: str | No
         m["$or"] = [{"name": rx}, {"email": rx}, {"rider_code": rx}, {"phone": rx}]
     if role:
         m["roles"] = role
+    if status == "deleted":
+        m["status"] = "deleted"
+    elif status:
+        m["status"] = status
+    else:
+        m["status"] = {"$ne": "deleted"}
     if club_id:
         m["club_id"] = club_id
     total = await db.users.count_documents(m)
@@ -613,12 +619,32 @@ SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about
                    "featured_event_id", "footer_text", "privacy_notice", "announcement", "highlights", "stats_text", "timeline_title",
                    "seo_title", "seo_description", "seo_keywords", "app_short_name", "email_from_name", "email_reply_to",
                    "home_video_url", "home_video_path", "home_video_title", "email_order", "sbi_epay_enabled", "razorpay_enabled", "manual_payment_enabled", "site_url",
-                   "theme_preset", "theme_primary", "theme_highlight", "theme_dark", "theme_green", "theme_background", "help_title", "help_subtitle"]
+                   "theme_preset", "theme_primary", "theme_highlight", "theme_dark", "theme_green", "theme_background", "help_title", "help_subtitle",
+                   "steps_title", "steps_text", "join_card_title", "join_card_text", "faq_title",
+                   "footer_cta_title", "footer_cta_subtitle", "footer_cta_button", "extra_countries",
+                   "identity_badge", "identity_title", "identity_text", "identity_brands",
+                   "hero_eyebrow", "hero_cta_primary_guest", "hero_cta_primary_member", "hero_cta_secondary", "hero_event_line", "hero_logo_url", "about_image_path",
+                   "event_badge_open", "event_badge_closed", "event_cta_member", "event_cta_guest", "register_buttons_open",
+                   "sponsor_hero_title", "sponsor_hero_subtitle", "sponsor_hero_stats", "sponsor_effect_title", "sponsor_effect_text",
+                   "sponsor_effect_stats", "sponsor_cards", "sponsor_reach", "sponsor_brand_fit", "sponsor_enquiry_text",
+                   "sponsor_hero_eyebrow", "sponsor_cta_primary", "sponsor_cta_secondary", "sponsor_effect_eyebrow",
+                   "sponsor_cards_eyebrow", "sponsor_cards_title", "sponsor_why_eyebrow", "sponsor_why_title", "sponsor_why",
+                   "sponsor_cat_eyebrow", "sponsor_cat_title", "sponsor_categories", "sponsor_extra_title", "sponsor_extras",
+                   "sponsor_interests", "sponsor_reach_eyebrow", "sponsor_reach_title", "sponsor_brandfit_title",
+                   "sponsor_enquiry_eyebrow", "sponsor_enquiry_title", "sponsor_enquiry_location", "sponsor_enquiry_help",
+                   "sponsor_form_title", "sponsor_form_subtitle", "sponsor_sent_text",
+                   "confirmed_eyebrow", "confirmed_title", "confirmed_subtitle", "confirmed_steps", "confirmed_help_text",
+                   "confirmed_primary_cta", "confirmed_secondary_cta", "confirmed_footer",
+                   "email_tpl_brand", "email_tpl_tagline", "email_tpl_badge", "email_tpl_accent",
+                   "email_tpl_subject", "email_tpl_payment_subject", "email_tpl_greeting", "email_tpl_intro",
+                   "email_tpl_cta_label", "email_tpl_cta_url", "email_tpl_footer"]
 
 
 @router.get("/settings")
 async def get_settings(user=Depends(REG_ADMIN)):
-    return await db.settings.find_one({"id": "site"}, P) or {}
+    s = await db.settings.find_one({"id": "site"}, P) or {}
+    s.pop("smtp_app_password_enc", None)
+    return s
 
 
 @router.put("/settings")
@@ -627,9 +653,38 @@ async def put_settings(body: dict, user=Depends(REG_ADMIN)):
     for k in ("theme_primary", "theme_highlight", "theme_dark", "theme_green", "theme_background"):
         if upd.get(k) and not re.match(r"^#[0-9a-fA-F]{6}$", str(upd[k])):
             raise HTTPException(400, "Colours must look like #b3121b")
+    if "identity_brands" in upd:
+        try:
+            upd["identity_brands"] = normalize_identity_brands(upd["identity_brands"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
     await db.settings.update_one({"id": "site"}, {"$set": upd}, upsert=True)
     await audit(user, "settings.updated", "settings", "site", after=upd)
     return await db.settings.find_one({"id": "site"}, P)
+
+
+EMAIL_PREVIEW_SAMPLES = {
+    "registration": ("Registration confirmed", "Your NERM registration is confirmed",
+                     ["Your registration NEM-2027-1042 for Northeast Riders Meet 2027 is confirmed.",
+                      "Your rally pass with QR code is ready in the app. Show it at the gate."]),
+    "payment": ("Payment verified", "Payment verified – your NERM pass is ready",
+                ["The payment for booking NERM-24A9K2 (Northeast Riders Meet 2027) has been verified.",
+                 "Confirmed riders: Ananya Sharma (NEM-2027-1042), Rohit Das (NEM-2027-1043).",
+                 "Your rally pass with QR code is now ready in the app. Show it at the gate."]),
+}
+
+
+@router.post("/templates/preview")
+async def template_preview(body: dict, user=Depends(REG_ADMIN)):
+    saved = await db.settings.find_one({"id": "site"}, P) or {}
+    tpl = {k: (str(saved.get(k) or "").strip() or d) for k, d in EMAIL_TPL_DEFAULTS.items()}
+    for k in EMAIL_TPL_DEFAULTS:
+        if k in body:
+            tpl[k] = str(body.get(k) or "").strip() or EMAIL_TPL_DEFAULTS[k]
+    kind = "payment" if body.get("kind") == "payment" else "registration"
+    heading, subject, lines = EMAIL_PREVIEW_SAMPLES[kind]
+    html = render_email("Ananya Sharma", heading, lines, tpl, saved.get("site_url") or DEFAULT_SITE_URL)
+    return {"html": html, "subject": tpl["email_tpl_payment_subject" if kind == "payment" else "email_tpl_subject"]}
 
 
 HELP_FIELDS = ["title", "slug", "category", "summary", "body", "sort", "published", "is_faq", "video_url", "video_path"]

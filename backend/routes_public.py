@@ -338,6 +338,8 @@ async def private_file(path: str, authorization: str = Header(None), auth: str =
 @router.get("/public/site")
 async def site():
     s = await db.settings.find_one({"id": "site"}, {"_id": 0}) or {}
+    for k in ("smtp_user", "smtp_app_password_enc"):
+        s.pop(k, None)
     ev = None
     if s.get("featured_event_id"):
         ev = await db.events.find_one({"id": s["featured_event_id"], "status": {"$ne": "draft"}}, {"_id": 0})

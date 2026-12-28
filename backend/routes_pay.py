@@ -352,6 +352,8 @@ async def sbi_return(encData: str = Form(...), merchIdVal: str = Form(...)):
     except Exception as exc:
         log.error("SBI ePay return could not be processed: %s", type(exc).__name__)
     base = order["origin"] if order else ""
+    if outcome == "success" and order:
+        return RedirectResponse(f"{base}/bookings/{order['booking_id']}/confirmed", 303)
     return RedirectResponse(f"{base}/bookings/{order['booking_id'] if order else ''}?payment={outcome}", 303)
 
 

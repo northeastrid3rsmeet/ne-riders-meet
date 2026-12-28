@@ -57,12 +57,12 @@ export function ZoneCard({ onZone, dark = false }) {
         </div>
       ) : <p className="mt-3 text-sm opacity-75">Zone member and club stats appear here once your location is detected.</p>}
       {states.length > 0 && (
-        <select onChange={(e) => e.target.value && pick(e.target.value)} value={z?.manual ? z.state_id : ""} className="mt-3 w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" data-testid="zone-manual-select">
+        <select aria-label="Choose your state" onChange={(e) => e.target.value && pick(e.target.value)} value={z?.manual ? z.state_id : ""} className="mt-3 w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground" data-testid="zone-manual-select">
           <option value="">{z ? "Wrong zone? Choose your state…" : denied ? "Choose your state…" : "Or choose your state…"}</option>
           {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}
-      <Link to="/clubs" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary" data-testid="zone-my-clubs">Clubs in my zone →</Link>
+      <Link to={"/clubs"} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary" data-testid="zone-my-clubs">Clubs in my zone →</Link>
     </div>
   );
 }
@@ -183,7 +183,7 @@ export function SosFab() {
   if (!user) return null;
   return (
     <>
-      <button onClick={() => setOpen(true)} className="fixed bottom-24 right-5 z-40 flex h-14 w-14 flex-col items-center justify-center rounded-full bg-[#b91c1c] text-[10px] font-bold text-white shadow-lg ring-4 ring-[#b91c1c]/25 transition-transform hover:scale-105" aria-label="SOS" data-testid="sos-fab">
+      <button onClick={() => setOpen(true)} className="fixed bottom-24 right-5 z-40 flex h-14 w-14 flex-col items-center justify-center rounded-full bg-[#b91c1c] text-[10px] font-bold text-white shadow-lg ring-4 ring-[#b91c1c]/25 transition-transform hover:scale-105 lg:bottom-6 lg:right-6" aria-label="SOS" data-testid="sos-fab">
         <AlertTriangle className="h-5 w-5" />SOS
       </button>
       <SosDialog open={open} setOpen={setOpen} />
@@ -200,10 +200,10 @@ export function QuickActions() {
     <div className="rounded-xl border bg-card p-5" data-testid="quick-actions">
       <p className="font-display text-xl font-bold text-[var(--chocolate)]">Quick actions</p>
       <div className="mt-4 grid gap-3">
-        {mod && <Button asChild size="lg" className="justify-start bg-[var(--mustard)] text-[var(--chocolate)] hover:bg-[#f0b93a]" data-testid="qa-start-club-ride"><Link to="/rides?new=1"><Bike className="mr-2 h-5 w-5" />Start a club ride</Link></Button>}
-        <Button asChild size="lg" variant="secondary" className="justify-start" data-testid="qa-view-rides"><Link to="/rides"><Users className="mr-2 h-5 w-5" />View club rides</Link></Button>
+        {mod && <Button asChild size="lg" className="justify-start bg-[var(--mustard)] text-[var(--chocolate)] hover:bg-[#f0b93a]" data-testid="qa-start-club-ride"><Link to={"/rides?new=1"}><Bike className="mr-2 h-5 w-5" />Start a club ride</Link></Button>}
+        <Button asChild size="lg" variant="secondary" className="justify-start" data-testid="qa-view-rides"><Link to={"/rides"}><Users className="mr-2 h-5 w-5" />View club rides</Link></Button>
         <Button size="lg" className="justify-start bg-[#b91c1c] hover:bg-[#991b1b]" onClick={() => setOpen(true)} data-testid="qa-sos"><AlertTriangle className="mr-2 h-5 w-5" />SOS</Button>
-        {mod && <Button asChild size="lg" variant="outline" className="justify-start" data-testid="qa-sos-monitor"><Link to="/sos-monitor"><Radar className="mr-2 h-5 w-5" />SOS Monitor</Link></Button>}
+        {mod && <Button asChild size="lg" variant="outline" className="justify-start" data-testid="qa-sos-monitor"><Link to={"/sos-monitor"}><Radar className="mr-2 h-5 w-5" />SOS Monitor</Link></Button>}
       </div>
       <p className="mt-4 text-center text-sm italic text-muted-foreground">In the true spirit of the brotherhood, we watch for each other.</p>
       <SosDialog open={open} setOpen={setOpen} />

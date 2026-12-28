@@ -84,8 +84,12 @@ export function Captcha({ onChange, reloadKey }) {
   const [mode, setMode] = useState("image");
   const load = useCallback(async () => {
     setAnswer("");
-    const r = await api.get("/auth/captcha", { params: { mode } });
-    setCap(r.data);
+    try {
+      const r = await api.get("/auth/captcha", { params: { mode } });
+      setCap(r.data);
+    } catch (e) {
+      setCap(null);
+    }
   }, [mode]);
   useEffect(() => { load(); }, [load, reloadKey]);
   useEffect(() => { onChange({ captcha_id: cap?.captcha_id, captcha_answer: answer }); }, [cap, answer, onChange]);

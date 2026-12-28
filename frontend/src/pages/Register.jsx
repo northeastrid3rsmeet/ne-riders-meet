@@ -1,8 +1,8 @@
 import { LiveSlots } from "@/components/LiveSlots";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Loader2, Plus, Search, Trash2, User, Users, UsersRound } from "lucide-react";
+import { IndianRupee, Loader2, Plus, Search, Ticket, Trash2, Truck, User, Users, UsersRound, UtensilsCrossed } from "lucide-react";
 import { api, errMsg, hasRole, inr } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Empty, Field, PageHeader, Spinner } from "@/components/common";
@@ -141,15 +141,45 @@ export default function Register() {
           </Select>
         )}
       </PageHeader>
+      <section className="mb-6 overflow-hidden rounded-2xl border border-[var(--mustard)]/40 bg-card shadow-sm" data-testid="fee-breakdown">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--chocolate)] px-5 py-4 text-[#f4e7d3] sm:px-6">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--mustard)]">Registration fee</p>
+            <p className="font-display text-xl font-bold">What your ₹7,000 covers</p>
+          </div>
+          <span className="rounded-full bg-[var(--mustard)]/15 px-3 py-1 text-xs font-semibold text-[var(--mustard)]">Per rider · 3 days</span>
+        </div>
+        <div className="grid gap-3 p-5 sm:grid-cols-3 sm:p-6">
+          <div className="rounded-xl border bg-secondary/60 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Ticket className="h-4 w-4 text-primary" aria-hidden="true" />Registration</div>
+            <p className="mt-2 font-display text-2xl font-bold text-foreground">₹5,500</p>
+            <p className="mt-1 text-sm text-muted-foreground">Event registration fee per rider.</p>
+          </div>
+          <div className="rounded-xl border bg-secondary/60 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><UtensilsCrossed className="h-4 w-4 text-primary" aria-hidden="true" />Food &amp; Beverages coupon</div>
+            <p className="mt-2 font-display text-2xl font-bold text-foreground">₹1,500</p>
+            <p className="mt-1 text-sm text-muted-foreground">Redeemable on Food &amp; Beverages for 3 days.</p>
+          </div>
+          <div className="rounded-xl border border-[var(--terracotta)]/50 bg-[var(--terracotta)]/5 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--terracotta)]"><IndianRupee className="h-4 w-4" aria-hidden="true" />Total</div>
+            <p className="mt-2 font-display text-2xl font-bold text-[var(--terracotta)]">₹7,000 <span className="text-sm font-semibold">INR</span></p>
+            <p className="mt-1 text-sm text-muted-foreground">Registration + F&amp;B coupon.</p>
+          </div>
+        </div>
+        <div className="flex items-start gap-3 border-t bg-[var(--mustard)]/10 px-5 py-3 text-sm text-foreground sm:px-6">
+          <Truck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <p><b>Food &amp; Beverages QR band</b> will be shipped to your club address in advance.</p>
+        </div>
+      </section>
       <div className="mb-6"><LiveSlots eventId={ev.id} /></div>
       {user.club_status !== "verified" && (
         <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-club-warning">
-          {user.club_status === "pending" ? "Your club join request is waiting for moderator approval. Until then you register as a Solo rider (approved by the NERM team and the host club)." : <>You'll register as a <b>Solo rider</b> (approved by the NERM super admin and the host club) or <b>International rider</b> (approved by your country coordinator, set your country in your profile). To use the <b>Club</b> category, <Link to="/clubs" className="font-semibold underline">join your club first</Link>.</>}
+          {user.club_status === "pending" ? "Your club join request is waiting for moderator approval. Until then you register as a Solo rider (approved by the NERM team and the host club)." : <>You'll register as a <b>Solo rider</b> (approved by the NERM super admin and the host club) or <b>International rider</b> (approved by your country coordinator, set your country in your profile). To use the <b>Club</b> category, <button type="button" onClick={() => nav("/clubs")} className="font-semibold underline">join your club first</button>.</>}
         </div>
       )}
       {user.profile_missing?.length > 0 && (
         <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-profile-warning">
-          Your profile is incomplete ({user.profile_missing.join(", ")}). <Link to="/profile?edit=1" className="font-semibold underline">Complete it first</Link>.
+          Your profile is incomplete ({user.profile_missing.join(", ")}). <button type="button" onClick={() => nav("/profile?edit=1")} className="font-semibold underline">Complete it first</button>.
         </div>
       )}
       <div className="grid gap-2 sm:grid-cols-3">

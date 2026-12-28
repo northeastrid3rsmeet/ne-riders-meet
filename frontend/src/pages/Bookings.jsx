@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { CheckCircle2, Clock, Copy, Loader2, Upload } from "lucide-react";
@@ -9,15 +9,19 @@ import { Empty, Field, PageHeader, Spinner, StatusPill } from "@/components/comm
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import PaymentConfirmedView from "@/components/PaymentConfirmedView";
 
 export function Bookings() {
+  const navigate = useNavigate();
+  const { site } = useAuth();
+  const registerOpen = site?.settings?.register_buttons_open !== false;
   const [items, setItems] = useState(null);
   useEffect(() => { api.get("/me/bookings").then((r) => setItems(r.data)); }, []);
   if (!items) return <Spinner />;
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <PageHeader title="My bookings" sub="Every booking you made or are part of, newest first.">
-        <Button asChild data-testid="bookings-new"><Link to="/register">New registration</Link></Button>
+        {registerOpen && <Button data-testid="bookings-new" onClick={() => navigate("/register")}>New registration</Button>}
       </PageHeader>
       {!items.length ? <Empty title="No bookings yet" text="Your NERM registrations will show up here." /> : (
         <div className="space-y-3">
@@ -202,9 +206,27 @@ const Timeline = ({ history }) => (
   </ol>
 );
 
+export function RegistrationConfirmed() {
+  const { id } = useParams();
+  const { site } = useAuth();
+  const sett = site?.settings || {};
+  const [b, setB] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    api.get(`/bookings/${id}`).then((r) => {
+      if (r.data.status === "confirmed") setB(r.data);
+      else setErr(r.data.status);
+    }).catch((e) => setErr(errMsg(e)));
+  }, [id]);
+  if (err) return <Navigate to={`/bookings/${id}`} replace />;
+  if (!b) return <Spinner />;
+  return <PaymentConfirmedView settings={sett} booking={b} />;
+}
+
 export function BookingDetail() {
   const { id } = useParams();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [b, setB] = useState(null);
   const load = useCallback(() => api.get(`/bookings/${id}`).then((r) => setB(r.data)).catch((e) => toast.error(errMsg(e))), [id]);
   const [params, setParams] = useSearchParams();
@@ -232,7 +254,7 @@ export function BookingDetail() {
         <div className="space-y-6">
           {b.status === "awaiting_verification" && <div className="rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]">Your club moderator / state SPOC is verifying the riders. The payment window opens once everyone is verified.</div>}
           {b.status === "payment_review" && <div className="rounded-lg border border-[#cfe0fb] bg-[#eff6ff] p-4 text-sm text-[#1e40af]" data-testid="payment-review-note">Payment proof received (UTR {b.payment?.utr}). The NERM team is verifying it – usually within a day.</div>}
-          {b.status === "confirmed" && <div className="rounded-lg border border-[#cfe5cf] bg-[#edf7ed] p-4 text-sm text-[#1e4620]" data-testid="booking-success"><p className="text-base font-semibold">Registration successful!</p>Receipt {b.receipt_no}. Passes are in each rider's <Link to="/profile" className="font-semibold underline">My NERM</Link>.</div>}
+          {b.status === "confirmed" && <div className="rounded-lg border border-[#cfe5cf] bg-[#edf7ed] p-4 text-sm text-[#1e4620]" data-testid="booking-success"><p className="text-base font-semibold">Registration successful!</p>Receipt {b.receipt_no}. Passes are in each rider's <button type="button" className="font-semibold underline" onClick={() => navigate("/profile")}>My NERM</button>.</div>}
           {b.status === "slot_hold" && <div className="rounded-lg border border-[#f5c2c0] bg-[#fef2f2] p-4 text-sm text-[#991b1b]" data-testid="slot-hold-note"><p className="font-semibold">Payment not completed – your slot is on hold</p>Nothing more is needed right now. The NERM team will confirm your payment or send you a new payment option. {b.event.contact_email && `Questions? ${b.event.contact_email}`}</div>}
           {b.status === "payment_pending" && owner && <PaymentDesk b={b} reload={load} />}
           <section className="rounded-lg border bg-card">

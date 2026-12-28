@@ -1,18 +1,23 @@
 import asyncio
+import json
 import logging
 import os
 from contextlib import suppress
+from pathlib import Path
 
 import httpx
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from starlette.middleware.cors import CORSMiddleware
 
 from core import client, db, new_id, now_iso, refresh_rider_code
 from routes_admin import router as admin_router
+from routes_chat import ensure_chat_indexes, hub as chat_hub, router as chat_router
 from routes_community import router as community_router
 from routes_extras import router as extras_router
+from routes_gallery import router as gallery_router, seed_gallery
 from routes_nerm2 import router as nerm2_router
 from routes_pay import router as pay_router
 from notify_mail import resume_queued
@@ -81,6 +86,29 @@ INDEXES: dict[str, list[IndexModel]] = {
 }
 
 LOGO = "https://customer-assets-wrfwihn1.emergentagent.net/job_a28c63c3-866e-4f38-b17d-6deba8f66891/artifacts/36bf329c1ff0874c_nermr-logo.png"
+IDENTITY_DEFAULT = {
+    "identity_badge": "Core Identity",
+    "identity_title": "The brands behind the movement",
+    "identity_text": "North East Riders Meet is powered by a strong event identity, a wider alliance vision, and a host club rooted in rider culture and community.",
+    "identity_brands": json.dumps([
+        {"name": "North East Riders Meet", "role": "Event identity", "description": "The annual gathering of riders and clubs from across the North East.", "logo": ""},
+        {"name": "NEAR", "role": "Wider alliance vision", "description": "The alliance of riding clubs across the North Eastern states.", "logo": ""},
+        {"name": "Host Club", "role": "Rooted in rider culture", "description": "The host club that brings the meet to life every year.", "logo": ""},
+    ], ensure_ascii=False),
+}
+HERO_DEFAULT = {
+    "hero_eyebrow": "",
+    "hero_cta_primary_guest": "Register Now",
+    "hero_cta_primary_member": "Register for NERM {year}",
+    "hero_cta_secondary": "Registration details",
+    "hero_event_line": "",
+    "hero_logo_url": "",
+    "event_badge_open": "Registration open",
+    "event_badge_closed": "Registration closed",
+    "event_cta_member": "Register now",
+    "event_cta_guest": "Create profile & register",
+    "register_buttons_open": True,
+}
 NE_STATES = [("AS", "Assam"), ("AR", "Arunachal Pradesh"), ("MN", "Manipur"), ("ML", "Meghalaya"), ("MZ", "Mizoram"),
              ("NL", "Nagaland"), ("SK", "Sikkim"), ("TR", "Tripura"), ("OT", "Outside North East")]
 
@@ -144,9 +172,25 @@ async def seed() -> None:
             "hero_subtitle": "Create your permanent NERM rider profile once and register for the North East Riders Meet every year.",
             "about_title": "About NERM",
             "about_text": "[Add a short description of the North East Riders Meet from the admin panel → Site content.]",
+            "about_image_path": "",
             "contact_email": "", "contact_phone": "", "whatsapp": "", "facebook": "", "instagram": "", "youtube": "",
-            "logo_url": LOGO, "footer_text": "North East Riders Meet · nerm.online", "announcement": "",
-            "privacy_notice": "Your details are collected only to register you for NERM, verify your club affiliation, contact you about the event and for rider safety. They are visible to the NERM organising team, your club moderator and your state SPOC. You can ask the NERM team to correct or delete your data."})
+            "logo_url": LOGO, "footer_text": "North East Riders Meet · nerm.app", "announcement": "",
+            "privacy_notice": "Your details are collected only to register you for NERM, verify your club affiliation, contact you about the event and for rider safety. They are visible to the NERM organising team, your club moderator and your state SPOC. You can ask the NERM team to correct or delete your data.",
+            "steps_title": "From profile to gate in five steps",
+            "steps_text": "Create your permanent profile | One NERM Rider ID for life – your details, bikes, club and emergency contacts.\nRegister every year | Book for yourself, with friends, or as a club block in a few taps.\nClub verification | Your club moderator or state SPOC vouches for you.\nPay by UPI / bank | Submit your UTR and screenshot – the team verifies it.\nGet your QR pass | Show it at the gate. One scan, one entry.",
+            "join_card_title": "Ride with your club",
+            "join_card_text": "Sign in to join club rides, see who's online and send an SOS if you're in trouble on the road.",
+            "faq_title": "Common questions",
+            "footer_cta_title": "", "footer_cta_subtitle": "", "footer_cta_button": "Register now",
+            "extra_countries": "NP | Nepal\nBT | Bhutan",
+            "identity_badge": IDENTITY_DEFAULT["identity_badge"],
+            "identity_title": IDENTITY_DEFAULT["identity_title"],
+            "identity_text": IDENTITY_DEFAULT["identity_text"],
+            "identity_brands": IDENTITY_DEFAULT["identity_brands"], **HERO_DEFAULT})
+    existing = await db.settings.find_one({"id": "site"}, {"_id": 0}) or {}
+    missing_defaults = {k: v for k, v in {**IDENTITY_DEFAULT, **HERO_DEFAULT}.items() if k not in existing}
+    if existing and missing_defaults:
+        await db.settings.update_one({"id": "site"}, {"$set": missing_defaults})
     if not await db.states.count_documents({}):
         await db.states.insert_many([{"id": new_id(), "code": c, "name": n} for c, n in NE_STATES])
     if not await db.events.count_documents({}):
@@ -210,6 +254,8 @@ app.include_router(extras_router)
 app.include_router(nerm2_router)
 app.include_router(pay_router)
 app.include_router(admin_router)
+app.include_router(chat_router)
+app.include_router(gallery_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -218,6 +264,8 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.envi
 async def startup():
     await seed()
     await ensure_indexes()
+    await ensure_chat_indexes()
+    await seed_gallery()
     await migrate_logo()
     await add_india_states()
     await migrate_rider_codes()
@@ -280,7 +328,72 @@ async def migrate_files():
 
 @app.on_event("shutdown")
 async def shutdown():
+    await chat_hub.stop()
     app.state.resume_task.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.resume_task
     client.close()
+
+
+FRONTEND_BUILD = Path(__file__).resolve().parent.parent / "frontend" / "build"
+
+PAGE_TITLES = {
+    "": "North East Riders Meet | NERM Online",
+    "login": "Log in | North East Riders Meet",
+    "signup": "Create your rider profile | North East Riders Meet",
+    "forgot-password": "Forgot password | North East Riders Meet",
+    "register": "Register for NERM | North East Riders Meet",
+    "register-club": "Register your club | North East Riders Meet",
+    "profile": "My profile | North East Riders Meet",
+    "id-card": "My NERM ID | North East Riders Meet",
+    "bookings": "My bookings | North East Riders Meet",
+    "club-approvals": "Club approvals | North East Riders Meet",
+    "help": "Help & FAQs | North East Riders Meet",
+    "gallery": "Gallery | North East Riders Meet",
+    "sponsors": "Sponsors | North East Riders Meet",
+    "clubs": "Clubs directory | North East Riders Meet",
+    "rides": "Club rides | North East Riders Meet",
+    "gate": "Gate scanner | North East Riders Meet",
+    "sos-monitor": "SOS monitor | North East Riders Meet",
+    "admin": "Admin | North East Riders Meet",
+    "admin/audit": "Audit log | Admin | North East Riders Meet",
+    "admin/club-logins": "Club logins | Admin | North East Riders Meet",
+    "admin/clubs": "Clubs | Admin | North East Riders Meet",
+    "admin/content": "Site content | Admin | North East Riders Meet",
+    "admin/emails": "Email outbox | Admin | North East Riders Meet",
+    "admin/events": "Events | Admin | North East Riders Meet",
+    "admin/gate": "Gate scanner | Admin | North East Riders Meet",
+    "admin/members": "Members | Admin | North East Riders Meet",
+    "admin/payments": "Payments | Admin | North East Riders Meet",
+    "admin/registrations": "Registrations | Admin | North East Riders Meet",
+    "admin/reports": "Reports | Admin | North East Riders Meet",
+    "admin/support": "Support | Admin | North East Riders Meet",
+    "admin/transfers": "Transfers | Admin | North East Riders Meet",
+    "admin/verification": "Verification | Admin | North East Riders Meet",
+}
+
+
+@app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+async def serve_frontend(full_path: str):
+    if full_path.startswith(("api/", "_next/")):
+        raise HTTPException(404, "Not Found")
+    if FRONTEND_BUILD.is_dir():
+        target = (FRONTEND_BUILD / full_path).resolve()
+        if full_path and target.is_file() and FRONTEND_BUILD in target.parents:
+            return FileResponse(target)
+        if "." in full_path.rsplit("/", 1)[-1] or full_path.startswith("static/"):
+            raise HTTPException(404, "Not Found")
+        index = FRONTEND_BUILD / "index.html"
+        if index.is_file():
+            key = full_path.strip("/")
+            title = PAGE_TITLES.get(key) or (PAGE_TITLES.get(key.split("/")[0]) if key and "/" in key else None)
+            if not title:
+                return FileResponse(index)
+            html = index.read_text(encoding="utf-8")
+            html = html.replace("<title>NERM Online | North East Riders Meet</title>", f"<title>{title}</title>", 1)
+            heading = title.split(" | ")[0]
+            fallback = (f'<main style="padding:24px;font-family:sans-serif"><h1>{heading}</h1>'
+                        f'<p>Loading North East Riders Meet…</p><a href="/">Home</a></main>')
+            html = html.replace('<div id="root"></div>', f'<div id="root">{fallback}</div>', 1)
+            return HTMLResponse(html)
+    raise HTTPException(404, "Not Found")

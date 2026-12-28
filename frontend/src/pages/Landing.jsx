@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, CalendarDays, IdCard, MapPin, QrCode, ShieldCheck, Users, Wallet } from "lucide-react";
+import { ArrowRight, CalendarDays, IdCard, MapPin, QrCode, ShieldCheck, Ticket, Users, Wallet } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { api, fmtDate, inr, publicFile } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -9,22 +9,70 @@ import { QuickActions, ZoneCard } from "@/components/RiderTools";
 import { HomeVideo } from "@/components/HomeVideo";
 import { LiveSlots } from "@/components/LiveSlots";
 
-const STEPS = [
-  { icon: IdCard, title: "Create your permanent profile", text: "One NERM Rider ID for life – your details, bikes, club and emergency contacts." },
-  { icon: Users, title: "Register every year", text: "Book for yourself, with friends, or as a club block in a few taps." },
-  { icon: ShieldCheck, title: "Club verification", text: "Your club moderator or state SPOC vouches for you." },
-  { icon: Wallet, title: "Pay by UPI / bank", text: "Submit your UTR and screenshot – the team verifies it." },
-  { icon: QrCode, title: "Get your QR pass", text: "Show it at the gate. One scan, one entry." },
+const STEP_ICONS = [IdCard, Users, ShieldCheck, Wallet, QrCode];
+const DEFAULT_STEPS = [
+  ["Create your permanent profile", "One NERM Rider ID for life – your details, bikes, club and emergency contacts."],
+  ["Register every year", "Book for yourself, with friends, or as a club block in a few taps."],
+  ["Club verification", "Your club moderator or state SPOC vouches for you."],
+  ["Pay by UPI / bank", "Submit your UTR and screenshot – the team verifies it."],
+  ["Get your QR pass", "Show it at the gate. One scan, one entry."],
 ];
 
-function EventCard({ ev }) {
-  const { user } = useAuth();
+function stepsFrom(s) {
+  const lines = (s.steps_text || "").split("\n").map((l) => l.trim()).filter(Boolean)
+    .map((l) => { const [title, ...rest] = l.split("|"); return [title.trim(), rest.join("|").trim() || DEFAULT_STEPS.find(([t]) => t === title.trim())?.[1] || ""]; });
+  return lines.length ? lines : DEFAULT_STEPS;
+}
+
+const DEFAULT_BRANDS = [
+  { name: "North East Riders Meet", role: "Event identity", description: "The annual gathering of riders and clubs from across the North East.", logo: "" },
+  { name: "NEAR", role: "Wider alliance vision", description: "The alliance of riding clubs across the North Eastern states.", logo: "" },
+  { name: "Host Club", role: "Rooted in rider culture", description: "The host club that brings the meet to life every year.", logo: "" },
+];
+
+function brandsFrom(s) {
+  try {
+    const parsed = typeof s.identity_brands === "string" ? JSON.parse(s.identity_brands || "[]") : s.identity_brands;
+    if (Array.isArray(parsed)) return parsed.filter((b) => b && b.name);
+  } catch (e) { /* fall back to defaults */ }
+  return s.identity_brands === "" ? [] : DEFAULT_BRANDS;
+}
+
+const PAGES = { register: "/register", signup: "/signup", help: "/help" };
+const CONTAINER = "mx-auto w-full px-4 sm:px-6 lg:px-10 xl:px-16";
+
+function SectionHead({ eyebrow, title, text, dark = false, center = false }) {
   return (
-    <div className="tribal-frame rise rise-2 overflow-hidden rounded-xl border bg-card shadow-sm" data-testid="event-card">
-      <div className="p-6 pt-8">
+    <div className={`${center ? "mx-auto max-w-3xl text-center" : "max-w-3xl"}`}>
+      {eyebrow && (
+        <span className={`inline-flex rounded-full border px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.28em] ${dark ? "border-[var(--mustard)]/35 bg-[var(--mustard)]/10 text-[var(--mustard)]" : "border-primary/20 bg-primary/[0.06] text-primary"}`}>
+          {eyebrow}
+        </span>
+      )}
+      {title && (
+        <h2 className={`font-display mt-4 text-3xl font-bold leading-tight sm:text-4xl ${dark ? "text-white" : "text-[var(--chocolate)]"}`}>
+          {title}
+        </h2>
+      )}
+      {text && (
+        <p className={`mt-4 whitespace-pre-line text-base leading-relaxed ${dark ? "text-white/70" : "text-muted-foreground"}`}>{text}</p>
+      )}
+    </div>
+  );
+}
+
+function EventCard({ ev, s = {} }) {
+  const { user } = useAuth();
+  const openLabel = (s.event_badge_open || "").trim() || "Registration open";
+  const closedLabel = (s.event_badge_closed || "").trim() || "Registration closed";
+  const ctaMember = (s.event_cta_member || "").trim() || "Register now";
+  const ctaGuest = (s.event_cta_guest || "").trim() || "Create profile & register";
+  return (
+    <div className="tribal-frame flex h-full flex-col overflow-hidden rounded-2xl border bg-card shadow-sm" data-testid="event-card">
+      <div className="flex flex-1 flex-col p-6 pt-8">
         <div className="flex items-center gap-2">
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${ev.status === "open" ? "bg-[#edf7ed] text-[#1e4620]" : "bg-secondary text-muted-foreground"}`} data-testid="event-status">
-            {ev.status === "open" ? "Registration open" : "Registration closed"}
+            {ev.status === "open" ? openLabel : closedLabel}
           </span>
           <span className="text-xs text-muted-foreground">{ev.code}</span>
         </div>
@@ -35,7 +83,7 @@ function EventCard({ ev }) {
           <p className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary" />
             {ev.start_date ? `${fmtDate(ev.start_date)} – ${fmtDate(ev.end_date)}` : "Dates to be announced"}</p>
         </div>
-        <div className="mt-5 divide-y rounded-lg border">
+        <div className="mt-5 divide-y rounded-xl border">
           {ev.packages.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-3 px-4 py-3" data-testid={`package-${p.id}`}>
               <div className="min-w-0">
@@ -46,9 +94,13 @@ function EventCard({ ev }) {
             </div>
           ))}
         </div>
-        <Button asChild className="mt-5 w-full" size="lg" disabled={ev.status !== "open"} data-testid="event-register-btn">
-          <Link to={user ? "/register" : "/signup"}>{user ? "Register now" : "Create profile & register"}<ArrowRight className="ml-2 h-4 w-4" /></Link>
-        </Button>
+        {s.register_buttons_open !== false && (
+          <div className="mt-auto pt-5">
+            <Button asChild className="w-full" size="lg" disabled={ev.status !== "open"} data-testid="event-register-btn">
+              <Link to={user ? PAGES.register : PAGES.signup}>{user ? ctaMember : ctaGuest}<ArrowRight className="ml-2 h-4 w-4" /></Link>
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -63,131 +115,197 @@ export default function Landing() {
   useEffect(() => { api.get("/help").then((r) => setFaqs(r.data.filter((a) => a.is_faq))); api.get("/editions").then((r) => setEditions(r.data)); }, []);
   const stats = (s.stats_text || "").split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((x) => x[0]);
   const hero = s.hero_image_url || "/hero.jpg";
+  const heroLogo = s.hero_logo_url || (ev?.host_logo_path ? publicFile(ev.host_logo_path) : s.logo_url);
+  const heroEyebrow = (s.hero_eyebrow || "").trim() || (ev?.status === "open" ? "Registrations are open" : "Registrations opening soon");
+  const heroCtaPrimary = user
+    ? ((s.hero_cta_primary_member || "").trim() || "Register for NERM {year}").replace("{year}", ev?.edition_year || "").replace(/\s{2,}/g, " ").trim()
+    : ((s.hero_cta_primary_guest || "").trim() || "Register Now");
+  const heroCtaSecondary = (s.hero_cta_secondary || "").trim() || "Registration details";
+  const heroEventLine = (s.hero_event_line || "").trim() || `${ev?.title || ""}${ev?.host_club ? ` · Hosted by ${ev.host_club}` : ""}`;
+  const brands = brandsFrom(s);
+  const identityTitle = s.identity_title ?? "The brands behind the movement";
+  const identityWords = identityTitle.trim().split(/\s+/).filter(Boolean);
+  const identityHead = identityWords.length > 2 ? identityWords.slice(0, -2).join(" ") : identityTitle;
+  const identityTail = identityWords.length > 2 ? identityWords.slice(-2).join(" ") : "";
+  const showIdentity = Boolean(identityTitle || brands.length || s.identity_text);
+
   return (
-    <div>
+    <div className="overflow-x-hidden">
       {s.announcement && <div className="bg-[var(--mustard)] px-4 py-2 text-center text-sm font-medium text-[var(--chocolate)]" data-testid="announcement">{s.announcement}</div>}
-      {ev && (
-        <section className="bg-[var(--chocolate)] px-4 pb-8 pt-6 text-center" data-testid="app-event-card">
-          <div className="mx-auto flex h-40 max-w-md items-center justify-center rounded-2xl bg-white p-4 shadow-lg">
-            <img src={ev.host_logo_path ? publicFile(ev.host_logo_path) : s.logo_url} alt={ev.title} className="max-h-full w-auto object-contain" data-testid="app-event-logo" />
-          </div>
-          <p className="mt-5 text-sm font-bold uppercase tracking-[0.25em] text-[var(--mustard)]">{ev.status === "open" ? "Registrations are open" : "Registrations opening soon"}</p>
-          <div className="mx-auto mt-4 flex max-w-xs flex-col gap-3">
-            <Button asChild size="lg" className="bg-[var(--mustard)] text-base font-bold text-[var(--chocolate)] hover:bg-[#f0b93a]" data-testid="app-register-now"><Link to="/register">Register Now</Link></Button>
-            <Button asChild size="lg" variant="outline" className="border-[var(--mustard)] bg-transparent text-[var(--mustard)] hover:bg-white/10 hover:text-[var(--mustard)]" data-testid="app-reg-details"><Link to="/help">Registration details</Link></Button>
-          </div>
-          <p className="mt-4 text-xs uppercase tracking-[0.2em] text-[#f4e7d3]/70">{ev.title}{ev.host_club ? ` · Hosted by ${ev.host_club}` : ""}</p>
-        </section>
-      )}
-      {ev && <div className="px-4 pt-6"><LiveSlots eventId={ev.id} /></div>}
-      <section className="relative overflow-hidden">
-        <img src={hero} alt="" className="absolute inset-0 h-full w-full object-cover" />
-        <div className="absolute inset-0 bg-[#2b1a0e]/75" />
-        <div className="relative mx-auto grid max-w-7xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:py-24">
-          <div className="text-[#f8eddc]">
-            <div className="rise inline-flex rounded-2xl bg-white p-3 shadow-lg"><img src={s.logo_url} alt="NERM" className="h-24 w-auto sm:h-28" /></div>
-            <h1 className="font-display rise rise-1 mt-8 text-4xl font-bold leading-tight sm:text-5xl lg:text-6xl" data-testid="hero-title">{s.hero_title}</h1>
-            <p className="rise rise-2 mt-5 max-w-xl text-base text-[#f8eddc]/85 md:text-lg">{s.hero_subtitle}</p>
-            <div className="rise rise-3 mt-8 flex flex-wrap gap-3">
-              <Button asChild size="lg" className="bg-[var(--mustard)] text-[var(--chocolate)] hover:bg-[#f0b93a]" data-testid="hero-cta-register">
-                <Link to="/register">Register for {ev?.edition_year ? `NERM ${ev.edition_year}` : "NERM"}</Link>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="border-[#f8eddc]/50 bg-transparent text-[#f8eddc] hover:bg-white/10 hover:text-white" data-testid="hero-cta-help">
-                <Link to="/help">How it works</Link>
-              </Button>
-            </div>
-            {(ev?.host_logo_path || ev?.host_club) && (
-              <div className="rise rise-3 mt-6 flex items-center gap-3" data-testid="hero-host">
-                {ev.host_logo_path && <img src={publicFile(ev.host_logo_path)} alt={ev.host_club || "Host club"} className="h-16 w-16 rounded-full border-2 border-[var(--mustard)] bg-white object-contain p-1" data-testid="hero-host-logo" />}
-                <div><p className="text-xs uppercase tracking-[0.2em] text-[var(--mustard)]">Hosted by</p><p className="font-semibold">{ev.host_club || "Host club"}</p></div>
+
+      <section className="relative overflow-hidden bg-[#2b1a0e]" data-testid="app-event-card">
+        <img src={hero} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#2b1a0e]/80 via-[#2b1a0e]/90 to-[#2b1a0e]" />
+        <div className={`relative ${CONTAINER} py-12 lg:py-16`}>
+          {ev && (
+            <div className="mx-auto mb-10 flex max-w-3xl flex-col items-center text-center">
+              <div className="flex h-28 w-full max-w-xs items-center justify-center rounded-2xl bg-white p-3 shadow-lg">
+                <img src={heroLogo} alt={ev.title} className="max-h-full w-auto object-contain" data-testid="app-event-logo" />
               </div>
-            )}
-          </div>
-          {ev && <EventCard ev={ev} />}
+              <p className="mt-5 text-xs font-bold uppercase tracking-[0.28em] text-[var(--mustard)] sm:text-sm" data-testid="hero-eyebrow">{heroEyebrow}</p>
+              <h1 className="font-display mt-3 text-3xl font-bold leading-tight text-white sm:text-4xl lg:text-5xl" data-testid="hero-title">{s.hero_title}</h1>
+              <p className="mt-4 max-w-2xl text-base text-[#f8eddc]/85 md:text-lg" data-testid="hero-subtitle">{s.hero_subtitle}</p>
+              <div className="mt-7 flex w-full max-w-md flex-col justify-center gap-3 sm:flex-row">
+                {s.register_buttons_open !== false && (
+                  <Button asChild size="lg" className="flex-1 bg-[var(--terracotta)] text-base font-bold text-white shadow-lg shadow-black/30 hover:bg-[#9d4526]" data-testid="app-register-now">
+                    <Link to={user ? PAGES.register : PAGES.signup}><Ticket className="mr-2 h-5 w-5" aria-hidden="true" />{heroCtaPrimary}</Link>
+                  </Button>
+                )}
+                <Button asChild size="lg" className="flex-1 bg-[var(--terracotta)] text-base font-bold text-white shadow-lg shadow-black/30 hover:bg-[#9d4526]" data-testid="app-reg-details"><Link to={PAGES.help}><ArrowRight className="mr-2 h-5 w-5" aria-hidden="true" />{heroCtaSecondary}</Link></Button>
+              </div>
+              {heroEventLine && <p className="mt-5 text-xs uppercase tracking-[0.2em] text-[#f4e7d3]/70" data-testid="hero-event-line">{heroEventLine}</p>}
+            </div>
+          )}
+          {ev && (
+            <div className="grid items-stretch gap-6 lg:grid-cols-2">
+              <EventCard ev={ev} s={s} />
+              <div className="flex flex-col justify-center [&>div]:rounded-2xl"><LiveSlots eventId={ev.id} /></div>
+            </div>
+          )}
         </div>
         <div className="tribal-band relative" />
       </section>
+
       <HomeVideo s={s} />
 
-      {stats.length > 0 && (
-        <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
-          <div className="grid grid-cols-2 divide-x divide-y rounded-xl border bg-card sm:grid-cols-4 sm:divide-y-0" data-testid="home-stats">
-            {stats.map(([v, l]) => <div key={l} className="px-5 py-6"><p className="font-display tnum text-3xl font-bold text-primary">{v}</p><p className="mt-1 text-sm text-muted-foreground">{l}</p></div>)}
+      <section className="border-b bg-background py-16 lg:py-20" data-testid="home-stats-section">
+          <div className={CONTAINER}>
+            {stats.length > 0 && (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4" data-testid="home-stats">
+                {stats.map(([v, l]) => (
+                  <div key={l} className="rounded-2xl border bg-card px-5 py-6 text-center">
+                    <p className="font-display tnum text-3xl font-bold text-primary">{v}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{l}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className={`grid items-stretch gap-4 md:grid-cols-2 ${stats.length > 0 ? "mt-6" : ""}`}>
+              <div className="[&>div]:h-full [&>div]:rounded-2xl"><ZoneCard /></div>
+              {user ? <QuickActions /> : (
+                <div className="flex h-full flex-col justify-center rounded-2xl border bg-card p-6" data-testid="home-join-card">
+                  <p className="font-display text-xl font-bold text-[var(--chocolate)]">{s.join_card_title || "Ride with your club"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{s.join_card_text || "Sign in to join club rides, see who's online and send an SOS if you're in trouble on the road."}</p>
+                  <Button asChild className="mt-4 w-fit" data-testid="home-join-signup"><Link to={PAGES.signup}>Create your rider profile</Link></Button>
+                </div>
+              )}
+            </div>
+          </div>
+      </section>
+
+      <section className="bg-background py-16 lg:py-20">
+        <div className={CONTAINER}>
+          <SectionHead eyebrow="How it works" title={s.steps_title || "From profile to gate in five steps"} center />
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {stepsFrom(s).map(([title, text], i) => {
+              const Icon = STEP_ICONS[i % STEP_ICONS.length];
+              return (
+                <div key={title} className="flex h-full flex-col rounded-2xl border bg-card p-5 transition-colors hover:border-primary/40" data-testid={`step-${i}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent"><Icon className="h-5 w-5 text-primary" /></div>
+                    <span className="font-display tnum text-sm font-bold text-muted-foreground">0{i + 1}</span>
+                  </div>
+                  <p className="mt-4 font-semibold text-[var(--chocolate)]">{title}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section className="relative overflow-hidden bg-[#2b1a0e] text-[#f4e7d3]">
+        <div className="tribal-zigzag" />
+        <div className={`${CONTAINER} grid items-center gap-10 py-16 lg:grid-cols-2 lg:py-20`}>
+          <img src={s.about_image_path ? (/^(https?:|\/)/.test(s.about_image_path) ? s.about_image_path : publicFile(s.about_image_path)) : (ev?.banner_path ? publicFile(ev.banner_path) : "/hero2.jpg")} alt="" className="aspect-[4/3] h-full w-full rounded-2xl object-cover shadow-xl" data-testid="about-image" />
+          <div>
+            <SectionHead dark eyebrow="About" title={s.about_title || "About NERM"} />
+            <p className="mt-5 whitespace-pre-line text-base leading-relaxed text-[#f4e7d3]/85" data-testid="about-text">{s.about_text}</p>
+            {ev?.description && <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-[#f4e7d3]/70">{ev.description}</p>}
+          </div>
+        </div>
+      </section>
+
+      {showIdentity && (
+        <section className="bg-[#2b1a0e] text-[#f4e7d3]" data-testid="home-identity">
+          <div className="tribal-zigzag" />
+          <div className={`${CONTAINER} py-16 lg:py-20`}>
+            <div className="mx-auto max-w-3xl text-center">
+              {s.identity_badge && (
+                <span className="inline-flex rounded-full border border-[var(--mustard)]/35 bg-[var(--mustard)]/10 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.28em] text-[var(--mustard)]" data-testid="identity-badge">
+                  {s.identity_badge}
+                </span>
+              )}
+              {identityTitle && (
+                <h2 className="font-display mt-4 text-3xl font-bold uppercase leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl" data-testid="identity-title">
+                  <span>{identityHead}</span>{identityTail && <> <span className="text-[var(--mustard)]">{identityTail}</span></>}
+                </h2>
+              )}
+              {s.identity_text && <p className="mx-auto mt-4 max-w-2xl whitespace-pre-line text-base leading-relaxed text-[#f4e7d3]/85" data-testid="identity-text">{s.identity_text}</p>}
+            </div>
+            {brands.length > 0 && (
+              <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" data-testid="identity-brands">
+                {brands.map((b, i) => {
+                  const logo = b.logo || (i === 0 ? s.logo_url : "") || (b.name.toLowerCase().includes("host") && ev?.host_logo_path ? publicFile(ev.host_logo_path) : "");
+                  return (
+                    <article key={`${b.name}-${i}`} className="flex h-full flex-col rounded-2xl border border-white/10 bg-white/[0.05] p-4" data-testid={`identity-brand-${i}`}>
+                      <div className="flex aspect-[4/3] items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] p-6">
+                        {logo ? <img src={logo} alt={b.name} className="h-24 w-24 object-contain sm:h-28 sm:w-28" /> : <span className="font-display text-lg font-bold uppercase tracking-widest text-[#f4e7d3]/40">{b.name}</span>}
+                      </div>
+                      <div className="flex flex-1 flex-col px-1 pb-1 pt-5">
+                        {b.role && <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-[var(--mustard)]">{b.role}</p>}
+                        <h3 className="font-display mt-2 text-xl font-bold uppercase leading-tight tracking-tight text-white sm:text-2xl">{b.name}</h3>
+                        {b.description && <p className="mt-2 text-sm leading-relaxed text-[#f4e7d3]/75">{b.description}</p>}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
       )}
 
-      <section className="mx-auto grid max-w-7xl gap-4 px-4 pt-10 sm:px-6 md:grid-cols-2">
-        <ZoneCard />
-        {user ? <QuickActions /> : (
-          <div className="flex flex-col justify-center rounded-xl border bg-card p-5" data-testid="home-join-card">
-            <p className="font-display text-xl font-bold text-[var(--chocolate)]">Ride with your club</p>
-            <p className="mt-1 text-sm text-muted-foreground">Sign in to join club rides, see who's online and send an SOS if you're in trouble on the road.</p>
-            <Button asChild className="mt-4 w-fit" data-testid="home-join-signup"><Link to="/signup">Create your rider profile</Link></Button>
-          </div>
-        )}
-      </section>
-
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <h2 className="font-display text-2xl font-bold text-[var(--chocolate)] sm:text-3xl">From profile to gate in five steps</h2>
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {STEPS.map((st, i) => (
-            <div key={st.title} className="rounded-lg border bg-card p-5 transition-colors hover:border-primary/40" data-testid={`step-${i}`}>
-              <div className="flex h-10 w-10 items-center justify-center rounded-md bg-accent"><st.icon className="h-5 w-5 text-primary" /></div>
-              <p className="mt-4 font-semibold">{st.title}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{st.text}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="bg-[var(--chocolate)] text-[#f4e7d3]">
-        <div className="tribal-zigzag" />
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-16 sm:px-6 md:grid-cols-2">
-          <img src={ev?.banner_path ? publicFile(ev.banner_path) : "/hero2.jpg"} alt="" className="h-80 w-full rounded-lg object-cover" />
-          <div>
-            <h2 className="font-display text-2xl font-bold text-[var(--mustard)] sm:text-3xl">{s.about_title || "About NERM"}</h2>
-            <p className="mt-4 whitespace-pre-line leading-relaxed opacity-90" data-testid="about-text">{s.about_text}</p>
-            {ev?.description && <p className="mt-4 whitespace-pre-line text-sm opacity-80">{ev.description}</p>}
-          </div>
-        </div>
-      </section>
-
       {editions.length > 0 && (
-        <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6" data-testid="home-editions">
-          <h2 className="font-display text-2xl font-bold text-[var(--chocolate)] sm:text-3xl">{s.timeline_title || "Edition by edition, the story grew"}</h2>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[...editions].sort((a, b) => a.year - b.year).map((e, i) => (
-              <div key={e.id} className="tribal-frame flex flex-col rounded-lg border bg-card p-5 pt-7" data-testid={`edition-${e.year}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div><p className="font-display tnum text-2xl font-bold text-primary">{e.year}</p><p className="text-xs text-muted-foreground">Edition {e.edition || i + 1}</p></div>
-                  {e.host_logo_path ? <img src={publicFile(e.host_logo_path)} alt={e.host_club} className="h-14 w-14 rounded-full border bg-white object-contain p-1" data-testid={`edition-logo-${e.year}`} />
-                    : <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-dashed text-[10px] text-muted-foreground" data-testid={`edition-logo-${e.year}`}>Club logo</div>}
+        <section className="bg-[#2b1a0e] text-[#f4e7d3]" data-testid="home-editions">
+          <div className="tribal-zigzag" />
+          <div className={CONTAINER}>
+            <SectionHead dark eyebrow="Editions" title={s.timeline_title || "Edition by edition, the story grew"} center />
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[...editions].sort((a, b) => a.year - b.year).map((e, i) => (
+                <div key={e.id} className="tribal-frame flex h-full flex-col rounded-2xl border border-white/10 bg-white/[0.05] p-5 pt-7" data-testid={`edition-${e.year}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div><p className="font-display tnum text-2xl font-bold text-[var(--mustard)]">{e.year}</p><p className="text-xs text-[#f4e7d3]/60">Edition {e.edition || i + 1}</p></div>
+                    {e.host_logo_path ? <img src={publicFile(e.host_logo_path)} alt={e.host_club} className="h-14 w-14 rounded-full border border-white/20 bg-white object-contain p-1" data-testid={`edition-logo-${e.year}`} />
+                      : <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-dashed border-white/25 text-[10px] text-[#f4e7d3]/50" data-testid={`edition-logo-${e.year}`}>Club logo</div>}
+                  </div>
+                  <p className="mt-2 font-semibold text-white">{e.venue}</p>
+                  <p className="text-sm text-[#f4e7d3]/70">Hosted by {e.host_club || "—"}</p>
+                  {e.notes && <p className="mt-2 text-sm text-[#f4e7d3]/85">{e.notes}</p>}
+                  <p className={`mt-3 border-t border-white/10 pt-3 text-sm ${e.story ? "text-[#f4e7d3]/85" : "italic text-[#f4e7d3]/55"}`} data-testid={`edition-story-${e.year}`}>{e.story || "[Story of this edition coming soon]"}</p>
                 </div>
-                <p className="mt-2 font-semibold">{e.venue}</p>
-                <p className="text-sm text-muted-foreground">Hosted by {e.host_club || "—"}</p>
-                {e.notes && <p className="mt-2 text-sm">{e.notes}</p>}
-                <p className={`mt-3 border-t pt-3 text-sm ${e.story ? "" : "italic text-muted-foreground"}`} data-testid={`edition-story-${e.year}`}>{e.story || "[Story of this edition coming soon]"}</p>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </section>
       )}
 
       {faqs.length > 0 && (
-        <section className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
-          <h2 className="font-display text-2xl font-bold text-[var(--chocolate)] sm:text-3xl">Common questions</h2>
-          <Accordion type="single" collapsible className="mt-6 rounded-lg border bg-card px-4">
-            {faqs.map((f) => (
-              <AccordionItem key={f.id} value={f.id}>
-                <AccordionTrigger data-testid={`faq-${f.slug}`}>{f.title}</AccordionTrigger>
-                <AccordionContent>
-                  <p className="text-muted-foreground">{f.summary}</p>
-                  <Link to={`/help/${f.slug}`} className="mt-2 inline-block text-sm font-medium text-primary hover:underline">Read the full guide</Link>
-                </AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
+        <section className="border-t bg-background py-16 lg:py-20">
+          <div className={CONTAINER}>
+            <SectionHead eyebrow="FAQ" title={s.faq_title || "Common questions"} text="Quick answers before you register. Open any question to read the full guide." center />
+            <Accordion type="single" collapsible className="mx-auto mt-8 max-w-3xl rounded-2xl border bg-card px-4">
+              {faqs.map((f) => (
+                <AccordionItem key={f.id} value={f.id}>
+                  <AccordionTrigger data-testid={`faq-${f.slug}`}>{f.title}</AccordionTrigger>
+                  <AccordionContent>
+                    <p className="text-muted-foreground">{f.summary}</p>
+                    <Link to={`/help/${f.slug}`} className="mt-2 inline-block text-sm font-medium text-primary hover:underline">Read the full guide</Link>
+                  </AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          </div>
         </section>
       )}
     </div>

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from core import audit, current_user, db, has_role, hash_pw, make_token, mod_clubs, new_id, new_rider_code, now, now_iso, public_user, require, verify_pw
-from emailer import EMAIL_FROM_NAME, gmail_configured, send_email, smtp_configured
+from emailer import EMAIL_FROM_NAME, encrypt_secret, send_email, smtp_config, smtp_user
 from logic import ACTIVE_REG, has_cap
 from email_codes import check_code, send_code
 from routes_public import check_captcha
@@ -299,8 +299,33 @@ async def live_slots(event_id: str):
 @router.get("/admin/email/status")
 async def email_status(user=Depends(require())):
     s = await db.settings.find_one({"id": "site"}, {"_id": 0, "email_order": 1}) or {}
-    return {"gmail_connected": gmail_configured(), "app_password_set": smtp_configured(),
-            "address": os.environ.get("GMAIL_SMTP_USER"), "order": s.get("email_order") or "gmail_first"}
+    return {"gmail_connected": False, "app_password_set": bool(await smtp_config()),
+            "address": await smtp_user(), "order": s.get("email_order") or "smtp_first"}
+
+
+class AppPasswordIn(BaseModel):
+    address: str = Field(max_length=200)
+    app_password: str = Field(max_length=64)
+
+
+@router.put("/admin/email/app-password")
+async def save_app_password(body: AppPasswordIn, user=Depends(require())):
+    address = body.address.strip()
+    pw = re.sub(r"\s+", "", body.app_password)
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address):
+        raise HTTPException(400, "Enter the full Gmail address (for example name@gmail.com)")
+    if not re.fullmatch(r"[A-Za-z0-9]{16}", pw):
+        raise HTTPException(400, "A Google app password is 16 letters/digits – copy it from myaccount.google.com/apppasswords")
+    await db.settings.update_one({"id": "site"}, {"$set": {"smtp_user": address, "smtp_app_password_enc": encrypt_secret(pw), "email_order": "smtp_first"}})
+    await audit(user, "email.app_password.save", "settings", "site")
+    return {"ok": True, "address": address, "app_password_set": True}
+
+
+@router.delete("/admin/email/app-password")
+async def clear_app_password(user=Depends(require())):
+    await db.settings.update_one({"id": "site"}, {"$unset": {"smtp_user": "", "smtp_app_password_enc": ""}})
+    await audit(user, "email.app_password.clear", "settings", "site")
+    return {"ok": True}
 
 
 class TestMail(BaseModel):
@@ -341,7 +366,7 @@ IMPORT_COLS = ["Club name", "State code", "City", "Club email", "WhatsApp", "Pre
 
 async def welcome_moderator(club: dict, email: str, name: str):
     s = await db.settings.find_one({"id": "site"}, {"_id": 0, "site_url": 1}) or {}
-    url = (s.get("site_url") or "https://nerm.online").rstrip("/")
+    url = (s.get("site_url") or "https://nerm.app").rstrip("/")
     body = (f"<p>Hi {escape(name)},</p><p>You are now a club admin for <b>{escape(club['name'])}</b> on NERM Online.</p>"
             f"<ol><li>Open <a href=\"{escape(url)}/login\">{escape(url)}/login</a></li><li>Choose the <b>Club admin (OTP)</b> tab</li>"
             f"<li>Enter <b>{escape(email)}</b> and type the 6-digit code we email you</li></ol>"

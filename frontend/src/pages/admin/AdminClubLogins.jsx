@@ -7,35 +7,46 @@ import { Input } from "@/components/ui/input";
 
 export function SendingSetup() {
   const [s, setS] = useState(null);
+  const [address, setAddress] = useState("");
+  const [pw, setPw] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
-    api.get("/admin/email/status").then((r) => setS(r.data)).catch(() => {});
+    api.get("/admin/email/status").then((r) => { setS(r.data); setAddress(r.data.address || ""); }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
-  const save = async (patch) => {
-    try { const cur = (await api.get("/admin/settings")).data; await api.put("/admin/settings", { ...cur, ...patch }); toast.success("Saved"); load(); }
+  const save = async () => {
+    setBusy(true);
+    try { await api.put("/admin/email/app-password", { address, app_password: pw }); toast.success("Gmail app password saved"); setPw(""); load(); }
+    catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  const clear = async () => {
+    if (!window.confirm("Remove the saved Gmail app password?")) return;
+    try { await api.delete("/admin/email/app-password"); toast.success("Removed"); setPw(""); load(); }
     catch (e) { toast.error(errMsg(e)); }
   };
   const test = async () => {
     setBusy(true);
-    try { const r = (await api.post("/admin/email/test", { to })).data; toast.success(`Test email sent (${r.via === "gmail" ? "connected Gmail" : r.via === "app_password" ? "Gmail app password" : r.via})`); }
+    try { const r = (await api.post("/admin/email/test", { to })).data; toast.success(`Test email sent (${r.via === "app_password" ? "Gmail app password" : r.via})`); }
     catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
   if (!s) return null;
   return (
-    <div className="mb-6 grid gap-4 sm:grid-cols-2">
-      <div className="rounded-lg border bg-card p-4 text-sm" data-testid="sending-setup">
-        <p className="font-semibold">Sending from {s.address}</p>
-        <p className="mt-2">Connected Gmail: <b data-testid="setup-gmail">{s.gmail_connected ? "connected" : "not connected"}</b></p>
-        <p>Gmail app password: <b data-testid="setup-app-password">{s.app_password_set ? "saved" : "not added yet"}</b></p>
-        <Field label="Try first">
-          <select value={s.order} onChange={(e) => save({ email_order: e.target.value })} className="h-10 w-full rounded-md border bg-background px-3" data-testid="setup-order">
-            <option value="gmail_first">Connected Gmail, then app password</option><option value="smtp_first">App password, then connected Gmail</option>
-          </select>
-        </Field>
-        <div className="mt-3 flex gap-2"><Input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Send a test email to…" data-testid="setup-test-to" />
-          <Button onClick={test} disabled={!to || busy} data-testid="setup-test-send">Send test</Button></div>
+    <div className="mb-6 grid gap-4" data-testid="sending-setup">
+      <div className="rounded-lg border bg-card p-4 text-sm">
+        <p className="font-semibold">Gmail sending (app password)</p>
+        <p className="mt-1 text-xs text-muted-foreground">All emails are sent from the NERM Gmail using a Google app password. Turn on 2-Step Verification at myaccount.google.com, then create a 16-character App Password (myaccount.google.com/apppasswords) and paste it here. It is stored encrypted and never shown again.</p>
+        <p className="mt-2">Status: <b data-testid="setup-app-password">{s.app_password_set ? `saved${s.address ? ` for ${s.address}` : ""}` : "not added yet"}</b></p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field label="Gmail address"><Input type="email" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="nerider....@gmail.com" data-testid="setup-address" /></Field>
+          <Field label="Google app password (16 characters)"><Input type="password" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} placeholder={s.app_password_set ? "Saved – enter a new one to replace" : "abcd efgh ijkl mnop"} data-testid="setup-app-password-input" /></Field>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button onClick={save} disabled={busy || !address || !pw} data-testid="setup-save">Save app password</Button>
+          {s.app_password_set && <Button variant="outline" onClick={clear} disabled={busy} data-testid="setup-clear">Remove saved password</Button>}
+        </div>
+        <div className="mt-4 flex gap-2"><Input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Send a test email to…" data-testid="setup-test-to" />
+          <Button onClick={test} disabled={!to || busy || !s.app_password_set} data-testid="setup-test-send">Send test</Button></div>
       </div>
     </div>
   );

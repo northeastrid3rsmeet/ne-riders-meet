@@ -24,7 +24,7 @@ function MultiCheck({ items, value, onChange, testId }) {
   );
 }
 
-function Access({ u, reload }) {
+function Access({ u, reload, onChanged }) {
   const { user } = useAuth();
   const [f, setF] = useState({ roles: u.roles || [], club_scope: u.club_scope || [], state_scope: u.state_scope || [], country_scope: u.country_scope || [], status: u.status || "active", email: u.email });
   const [meta, setMeta] = useState({ clubs: [], states: [] });
@@ -34,8 +34,15 @@ function Access({ u, reload }) {
   const save = async () => { try { await api.put(`/admin/users/${u.id}/access`, f); toast.success("Access updated"); reload(); } catch (e) { toast.error(errMsg(e)); } };
   const reset = async () => { try { await api.post(`/admin/users/${u.id}/reset-password`, { new_password: pw }); toast.success("Password reset – share it with the rider securely"); setPw(""); } catch (e) { toast.error(errMsg(e)); } };
   const del = async () => {
-    if (!window.confirm(`Permanently delete ${u.name}'s personal data? This cannot be undone.`)) return;
-    try { await api.post(`/admin/users/${u.id}/delete`); toast.success("Account deleted and personal data removed"); reload(); } catch (e) { toast.error(errMsg(e)); }
+    if (!window.confirm(`Delete ${u.name}'s account and personal data? You can undo this from the Deleted filter.`)) return;
+    try { await api.post(`/admin/users/${u.id}/delete`); toast.success("Account moved to Deleted"); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  const restore = async () => {
+    try { await api.post(`/admin/users/${u.id}/restore`); toast.success("Account restored"); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  const purge = async () => {
+    if (!window.confirm(`Permanently delete ${u.name}? This cannot be undone.`)) return;
+    try { await api.post(`/admin/users/${u.id}/purge`); toast.success("Account permanently deleted"); onChanged(); } catch (e) { toast.error(errMsg(e)); }
   };
   return (
     <div className="space-y-5 text-sm">
@@ -59,7 +66,14 @@ function Access({ u, reload }) {
         <Button variant="outline" disabled={pw.length < 8} onClick={reset} data-testid="reset-password-button">Reset password</Button>
       </div>
       <div className="border-t pt-4">
-        <Button variant="outline" className="border-[#f6cccc] text-[#991b1b]" onClick={del} disabled={u.status === "deleted"} data-testid="admin-delete-user">{u.status === "deleted" ? "Account deleted" : "Delete account & personal data"}</Button>
+        {u.status === "deleted" ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={restore} data-testid="admin-restore-user">Undo delete — restore account</Button>
+            <Button variant="outline" className="border-[#f6cccc] text-[#991b1b]" onClick={purge} data-testid="admin-purge-user">Delete permanently</Button>
+          </div>
+        ) : (
+          <Button variant="outline" className="border-[#f6cccc] text-[#991b1b]" onClick={del} data-testid="admin-delete-user">Delete account & personal data</Button>
+        )}
       </div>
     </div>
   );
@@ -78,7 +92,7 @@ function UserSheet({ id, onChanged }) {
       <Tabs defaultValue="profile">
         <TabsList><TabsTrigger value="profile">Profile</TabsTrigger><TabsTrigger value="access" data-testid="user-tab-access">Roles & access</TabsTrigger><TabsTrigger value="regs">Registrations</TabsTrigger></TabsList>
         <TabsContent value="profile"><ProfileEditor profile={u} showConsent={false} adminMode onSave={async (b) => { await api.put(`/admin/users/${id}/profile`, b); load(); onChanged(); }} /></TabsContent>
-        <TabsContent value="access"><Access u={u} reload={() => { load(); onChanged(); }} /></TabsContent>
+        <TabsContent value="access"><Access u={u} reload={() => { load(); onChanged(); }} onChanged={onChanged} /></TabsContent>
         <TabsContent value="regs">
           {!d.registrations.length ? <Empty title="No registrations" /> : d.registrations.map((r) => (
             <div key={r.id} className="flex items-center justify-between border-b py-2 text-sm"><span>{r.code} · {r.package_name}</span><StatusPill status={r.status} /></div>
@@ -93,10 +107,11 @@ export default function AdminMembers() {
   const { user } = useAuth();
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
+  const [status, setStatus] = useState("");
   const [data, setData] = useState(null);
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(null);
-  const load = useCallback(() => api.get("/admin/users", { params: { q: q || undefined, role: role || undefined, page, size: 30 } }).then((r) => setData(r.data)), [q, role, page]);
+  const load = useCallback(() => api.get("/admin/users", { params: { q: q || undefined, role: role || undefined, status: status || undefined, page, size: 30 } }).then((r) => setData(r.data)), [q, role, status, page]);
   useEffect(() => { load(); }, [load]);
   return (
     <div>
@@ -105,6 +120,7 @@ export default function AdminMembers() {
         <div className="relative flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input className="pl-9" placeholder="Search name, email, phone, Rider ID" value={q} onChange={(e) => { setPage(1); setQ(e.target.value); }} data-testid="members-search" /></div>
         <SimpleSelect value={role} onChange={(v) => { setPage(1); setRole(v); }} placeholder="All riders" testId="members-role-filter" options={Object.entries(ROLE_LABELS).map(([k, l]) => ({ value: k, label: l }))} />
+        <SimpleSelect value={status} onChange={(v) => { setPage(1); setStatus(v); }} placeholder="All statuses" testId="members-status-filter" options={[{ value: "active", label: "Active" }, { value: "disabled", label: "Disabled" }, { value: "deleted", label: "Deleted" }]} />
       </div>
       {!data ? <Spinner /> : !data.items.length ? <Empty title="No riders found" /> : (
         <div className="rounded-lg border bg-card">
@@ -116,6 +132,7 @@ export default function AdminMembers() {
                 {(u.roles || []).map((r) => <span key={r} className="rounded-full bg-accent px-2 py-0.5 text-xs text-accent-foreground">{ROLE_LABELS[r]}</span>)}
                 {u.profile_missing.length > 0 && <span className="rounded-full bg-[#fffbeb] px-2 py-0.5 text-xs text-[#854d0e]">Profile incomplete</span>}
                 {u.status === "disabled" && <span className="rounded-full bg-[#fef2f2] px-2 py-0.5 text-xs text-[#991b1b]">Disabled</span>}
+                {u.status === "deleted" && <span className="rounded-full bg-[#f1f5f9] px-2 py-0.5 text-xs text-[#475569]">Deleted{u.deleted_at ? ` · ${String(u.deleted_at).slice(0, 10)}` : ""}</span>}
               </span>
             </button>
           ))}

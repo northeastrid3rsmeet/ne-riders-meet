@@ -615,6 +615,8 @@ async def anonymize(uid: str, actor: dict):
                                                 {"_id": 0, "id": 1}).to_list(500)]
     if await db.registrations.find_one({"rider_id": uid, "status": {"$in": OPEN_REG}, "event_id": {"$nin": past}}):
         raise HTTPException(400, "This rider has an active NERM registration. Cancel or transfer it before deleting the account.")
+    await db.deleted_users.update_one({"id": uid}, {"$set": {
+        "id": uid, "data": u, "deleted_at": now_iso(), "deleted_by": actor.get("id")}}, upsert=True)
     await db.users.replace_one({"id": uid}, {
         "id": uid, "rider_code": u["rider_code"], "name": "Deleted rider", "email": f"deleted-{uid}@deleted.invalid",
         "password_hash": hash_pw(secrets.token_urlsafe(24)), "token_version": u.get("token_version", 0) + 1, "roles": [],
@@ -644,6 +646,41 @@ async def delete_my_account(body: DeleteIn, user=Depends(current_user)):
 @router.post("/admin/users/{uid}/delete")
 async def admin_delete_user(uid: str, user=Depends(require("super_admin"))):
     await anonymize(uid, user)
+    return {"ok": True}
+
+
+@router.get("/admin/users-deleted")
+async def deleted_users(user=Depends(require("super_admin"))):
+    items = await db.deleted_users.find({}, {"_id": 0, "data.password_hash": 0}).sort("deleted_at", -1).limit(200).to_list(200)
+    return {"items": [{**x["data"], "deleted_at": x["deleted_at"], "deleted_by": x.get("deleted_by")} for x in items]}
+
+
+@router.post("/admin/users/{uid}/restore")
+async def restore_user(uid: str, user=Depends(require("super_admin"))):
+    arch = await db.deleted_users.find_one({"id": uid})
+    if not arch:
+        raise HTTPException(404, "Deleted account not found")
+    d = arch["data"]
+    if await db.users.find_one({"email": d["email"], "id": {"$ne": uid}}):
+        raise HTTPException(400, "Another account already uses this email; restore is not possible")
+    await db.users.replace_one({"id": uid}, {k: v for k, v in d.items() if k != "_id"})
+    await db.deleted_users.delete_one({"id": uid})
+    await db.registrations.update_many({"rider_id": uid}, {"$set": {"rider_name": d["name"]}})
+    await db.sos.update_many({"user_id": uid}, {"$set": {"rider_name": d["name"]}})
+    await audit(user, "user.restored", "user", uid)
+    return {"ok": True}
+
+
+@router.post("/admin/users/{uid}/purge")
+async def purge_user(uid: str, user=Depends(require("super_admin"))):
+    arch = await db.deleted_users.find_one({"id": uid})
+    u = await db.users.find_one({"id": uid, "status": "deleted"})
+    if not arch and not u:
+        raise HTTPException(404, "Deleted account not found")
+    await db.deleted_users.delete_one({"id": uid})
+    if u:
+        await db.users.delete_one({"id": uid})
+    await audit(user, "user.purged", "user", uid, reason="permanent deletion")
     return {"ok": True}
 
 

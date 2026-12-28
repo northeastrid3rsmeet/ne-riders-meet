@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { BarChart3, CalendarCog, ClipboardCheck, FileText, History, LayoutDashboard, LifeBuoy, ListChecks, Mail, KeyRound, Menu, Repeat, ScanLine, Users, UsersRound, Wallet } from "lucide-react";
+import { BarChart3, CalendarCog, ClipboardCheck, FileText, History, LayoutDashboard, LayoutTemplate, LifeBuoy, ListChecks, Mail, KeyRound, Menu, Repeat, ScanLine, Users, UsersRound, Wallet } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Spinner } from "@/components/common";
@@ -28,7 +28,8 @@ const GROUPS = [
     { to: "/admin/support", label: "Support & tickets", icon: LifeBuoy, roles: ["registration_admin", "club_moderator", "state_spoc"] }]],
   ["Event & content", [
     { to: "/admin/events", label: "Events & pricing", icon: CalendarCog, roles: ["registration_admin"] },
-    { to: "/admin/content", label: "Site content & help", icon: FileText, roles: ["registration_admin"] }]],
+    { to: "/admin/content", label: "Site content & help", icon: FileText, roles: ["registration_admin"] },
+    { to: "/admin/templates", label: "Templates", icon: LayoutTemplate, roles: ["registration_admin"] }]],
   ["Reports", [
     { to: "/admin/reports", label: "Reports", icon: BarChart3, roles: ["registration_admin", "finance_admin", "auditor"] },
     { to: "/admin/audit", label: "Audit log", icon: History, roles: ["auditor"] }]],
@@ -41,7 +42,7 @@ function AdminNav({ user, events, eventId, setEventId, onPick }) {
       <div>
         <p className="px-2 text-xs font-medium text-muted-foreground">Event</p>
         <Select value={eventId} onValueChange={setEventId}>
-          <SelectTrigger className="mt-1" data-testid="admin-event-select"><SelectValue placeholder="Select event" /></SelectTrigger>
+          <SelectTrigger className="mt-1 h-auto min-h-9 py-2 text-left whitespace-normal [&>span]:line-clamp-2 [&>span]:whitespace-normal" data-testid="admin-event-select"><SelectValue placeholder="Select event" /></SelectTrigger>
           <SelectContent>{events.map((e) => <SelectItem key={e.id} value={e.id}>{e.title}</SelectItem>)}</SelectContent>
         </Select>
       </div>

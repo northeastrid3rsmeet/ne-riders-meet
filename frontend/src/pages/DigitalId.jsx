@@ -17,7 +17,7 @@ export default function DigitalId() {
   }, [user]);
   if (!user) return <Spinner />;
   const ec = user.emergency_contacts?.[0];
-  const place = [user.district, meta.state?.code !== "OT" ? meta.state?.name : null].filter(Boolean).join(", ") || user.country || "—";
+  const place = [user.city || user.district, meta.state?.code !== "OT" ? meta.state?.name : null].filter(Boolean).join(", ") || user.country || "—";
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
       <div className="overflow-hidden rounded-2xl border-2 border-[var(--chocolate)] bg-white shadow-lg" data-testid="digital-id-card">
@@ -42,7 +42,7 @@ export default function DigitalId() {
         <div className="grid grid-cols-2 gap-4 border-t px-5 py-4 text-sm">
           <div><p className="text-xs text-muted-foreground">Blood group</p><p className="font-semibold text-[#991b1b]" data-testid="id-blood">{user.blood_group || "—"}</p></div>
           <div><p className="text-xs text-muted-foreground">Driving licence no.</p><p className="tnum font-medium" data-testid="id-dl">{user.dl_number || "—"}</p></div>
-          <div><p className="text-xs text-muted-foreground">District / state</p><p className="font-medium">{place}</p></div>
+          <div><p className="text-xs text-muted-foreground">City / state</p><p className="font-medium">{place}</p></div>
           <div><p className="text-xs text-muted-foreground">Emergency contact</p><p className="font-medium">{ec ? `${ec.name}${ec.relation ? ` (${ec.relation})` : ""} · ${ec.phone}` : "—"}</p></div>
         </div>
         <div className="flex flex-col items-center border-t px-5 py-5" data-testid="id-qr">

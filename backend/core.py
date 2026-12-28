@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import secrets
@@ -20,7 +21,7 @@ db = client[os.environ["DB_NAME"]]
 JWT_SECRET = os.environ["JWT_SECRET"]
 SUPER_ADMIN_EMAILS = [e.strip().lower() for e in os.environ.get("SUPER_ADMIN_EMAILS", "").split(",") if e.strip()]
 
-ROLES = ["super_admin", "registration_admin", "finance_admin", "state_spoc", "club_moderator", "coordinator", "gate_scanner", "auditor"]
+ROLES = ["super_admin", "registration_admin", "finance_admin", "state_spoc", "club_moderator", "coordinator", "gate_scanner", "auditor", "live_chat_support"]
 ADMINS = ("registration_admin",)
 NO_ID = {"_id": 0}
 
@@ -180,3 +181,40 @@ async def refresh_rider_code(u: dict) -> dict:
     await db.rides.update_many({"participants.id": u["id"]}, {"$set": {"participants.$.rider_code": code}})
     return {**u, "rider_code": code}
 
+
+
+IDENTITY_BRAND_FIELDS = {"name": 120, "role": 120, "description": 600, "logo": 500}
+
+
+def normalize_identity_brands(raw) -> str:
+    """Validate the home-page Core Identity brand cards and return compact JSON."""
+    if isinstance(raw, str):
+        if not raw.strip():
+            return "[]"
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raise ValueError("Brand cards must be a JSON list")
+    if not isinstance(raw, list):
+        raise ValueError("Brand cards must be a JSON list")
+    if len(raw) > 12:
+        raise ValueError("At most 12 brand cards are allowed")
+    out = []
+    for i, item in enumerate(raw, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Brand card {i} must be an object")
+        card = {}
+        for key, limit in IDENTITY_BRAND_FIELDS.items():
+            val = item.get(key, "")
+            if val is None:
+                val = ""
+            if not isinstance(val, str):
+                raise ValueError(f"Brand card {i} field '{key}' must be text")
+            val = val.strip()
+            if len(val) > limit:
+                raise ValueError(f"Brand card {i} field '{key}' is too long (max {limit})")
+            card[key] = val
+        if not card["name"]:
+            raise ValueError(f"Brand card {i} needs a name")
+        out.append(card)
+    return json.dumps(out, ensure_ascii=False)
