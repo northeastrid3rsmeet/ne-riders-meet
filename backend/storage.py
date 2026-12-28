@@ -75,7 +75,6 @@ def get_object(path: str) -> tuple[bytes, str]:
     return data, ct
 
 
-
 def migrate_blobs_to_disk() -> int:
     """Move any legacy uploads still stored as MongoDB blobs onto local disk."""
     moved = 0
