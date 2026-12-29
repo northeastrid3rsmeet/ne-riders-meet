@@ -206,6 +206,9 @@ class RzpVerify(BaseModel):
 
 
 async def settle_rzp(order: dict, payment: dict) -> str:
+    if order.get("store_order_id"):
+        from routes_store import settle_store_rzp
+        return await settle_store_rzp(order, payment)
     b = await db.bookings.find_one({"id": order["booking_id"]}, P)
     if payment.get("order_id") != order["order_id"] or payment.get("amount") != order["amount_paise"] or payment.get("currency") != "INR":
         await db.pay_orders.update_one({"id": order["id"]}, {"$set": {"status": "mismatch"}})

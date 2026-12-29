@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell as BellIcon, Bike, Building2, CalendarDays, Facebook, Handshake, HelpCircle, Home, IdCard, Images, Instagram, LayoutDashboard, LifeBuoy, LogIn, LogOut, Mail, MapPin, Menu, MessageCircle, Phone, Radar, Route, ScanLine, Ticket, User, UserPlus, Users, Youtube } from "lucide-react";
+import { Bell as BellIcon, Bike, Building2, CalendarDays, Facebook, Handshake, HelpCircle, Home, IdCard, Images, Instagram, LayoutDashboard, LifeBuoy, LogIn, LogOut, Mail, MapPin, Menu, MessageCircle, Phone, Radar, Route, ScanLine, ShoppingBag, Ticket, User, UserPlus, Users, Youtube } from "lucide-react";
 import { MySos, SosFab } from "@/components/RiderTools";
 import LiveChat from "@/components/LiveChat";
 import { useAuth } from "@/context/AuthContext";
@@ -15,6 +15,7 @@ import { api, fmtDate, hasRole, publicFile } from "@/lib/api";
 const ROUTES = {
   home: "/",
   register: "/register",
+  store: "/store",
   clubs: "/clubs",
   rides: "/rides",
   gallery: "/gallery",
@@ -36,6 +37,7 @@ const ROUTES = {
 const links = (user) => [
   { to: ROUTES.home, label: "Home", icon: Home, end: true },
   { to: ROUTES.register, label: "Register", icon: Bike },
+  { to: ROUTES.store, label: "Store", icon: ShoppingBag },
   { to: ROUTES.clubs, label: "Clubs", icon: Users },
   { to: ROUTES.rides, label: "Rides", icon: Route },
   { to: ROUTES.gallery, label: "Gallery", icon: Images },
@@ -180,7 +182,7 @@ export function Footer() {
   const ev = site?.event;
   const social = [[s.facebook, Facebook, "Facebook"], [s.instagram, Instagram, "Instagram"], [s.youtube, Youtube, "YouTube"],
     [s.whatsapp && `https://wa.me/${s.whatsapp.replace(/\D/g, "")}`, MessageCircle, "WhatsApp"]].filter(([u]) => u);
-  const links = [["/register", "Register for NERM"], ["/rides", "Club rides"], ["/clubs", "Clubs directory"], ["/gallery", "Gallery"], ["/sponsors", "Sponsors"], ["/register-club", "Register your club"], ["/help", "Help & FAQs"]];
+  const links = [["/register", "Register for NERM"], ["/store", "Store"], ["/rides", "Club rides"], ["/clubs", "Clubs directory"], ["/gallery", "Gallery"], ["/sponsors", "Sponsors"], ["/register-club", "Register your club"], ["/help", "Help & FAQs"]];
   return (
     <footer className="mt-12" data-testid="site-footer">
       {ev && <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

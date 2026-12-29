@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { BarChart3, CalendarCog, ClipboardCheck, FileText, History, LayoutDashboard, LayoutTemplate, LifeBuoy, ListChecks, Mail, KeyRound, Menu, Repeat, ScanLine, Users, UsersRound, Wallet } from "lucide-react";
+import { BarChart3, CalendarCog, Download, ClipboardCheck, FileText, History, LayoutDashboard, LayoutTemplate, LifeBuoy, ListChecks, Mail, KeyRound, Menu, Repeat, ScanLine, ShoppingBag, Users, UsersRound, Wallet } from "lucide-react";
 import { api, hasRole } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Spinner } from "@/components/common";
@@ -20,6 +20,7 @@ const GROUPS = [
     { to: "/admin/transfers", label: "Slot transfers", icon: Repeat, roles: ["registration_admin"] }]],
   ["Money", [
     { to: "/admin/payments", label: "Payments", icon: Wallet, roles: ["finance_admin", "registration_admin", "auditor"] },
+    { to: "/admin/store", label: "Store", icon: ShoppingBag, roles: ["registration_admin", "finance_admin", "auditor"] },
     { to: "/admin/emails", label: "Email outbox", icon: Mail, roles: ["registration_admin", "finance_admin"] }]],
   ["Clubs & riders", [
     { to: "/admin/clubs", label: "Clubs & states", icon: UsersRound, roles: ["registration_admin", "club_moderator", "state_spoc"] },
@@ -32,7 +33,8 @@ const GROUPS = [
     { to: "/admin/templates", label: "Templates", icon: LayoutTemplate, roles: ["registration_admin"] }]],
   ["Reports", [
     { to: "/admin/reports", label: "Reports", icon: BarChart3, roles: ["registration_admin", "finance_admin", "auditor"] },
-    { to: "/admin/audit", label: "Audit log", icon: History, roles: ["auditor"] }]],
+    { to: "/admin/audit", label: "Audit log", icon: History, roles: ["auditor"] },
+    { to: "/admin/downloads", label: "Downloads", icon: Download, roles: ["registration_admin"] }]],
 ];
 
 function AdminNav({ user, events, eventId, setEventId, onPick }) {

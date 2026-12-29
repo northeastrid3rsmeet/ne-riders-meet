@@ -11,6 +11,64 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
+const feeNum = (v) => { const n = Number(String(v ?? "").replace(/[^0-9.]/g, "")); return Number.isFinite(n) ? n : 0; };
+const feeOn = (v, fallback = true) => (v === undefined || v === null || v === "" ? fallback : v === true || v === "true" || v === 1 || v === "1");
+const fmtFee = (n) => `₹${n.toLocaleString("en-IN")}`;
+
+function FeeBreakdown({ site }) {
+  const s = site || {};
+  if (!feeOn(s.register_fee_show)) return null;
+  const regOn = feeOn(s.register_fee_reg_show);
+  const couponOn = feeOn(s.register_fee_coupon_show);
+  if (!regOn && !couponOn) return null;
+  const regAmt = feeNum(s.register_fee_reg_amount ?? "5,500");
+  const couponAmt = feeNum(s.register_fee_coupon_amount ?? "1,500");
+  const total = (regOn ? regAmt : 0) + (couponOn ? couponAmt : 0);
+  const eyebrow = s.register_fee_eyebrow ?? "Registration fee";
+  const title = String(s.register_fee_title ?? "What your {total} covers").replace("{total}", fmtFee(total));
+  const badge = s.register_fee_badge ?? "Per rider · 3 days";
+  const note = s.register_fee_note ?? "Food & Beverages QR band will be shipped to your club address in advance.";
+  const cards = (regOn ? 1 : 0) + (couponOn ? 1 : 0) + 1;
+  return (
+    <section className="mb-6 overflow-hidden rounded-2xl border border-[var(--mustard)]/40 bg-card shadow-sm" data-testid="fee-breakdown">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--chocolate)] px-5 py-4 text-[#f4e7d3] sm:px-6">
+        <div>
+          {eyebrow && <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--mustard)]">{eyebrow}</p>}
+          {title && <p className="font-display text-xl font-bold">{title}</p>}
+        </div>
+        {badge && <span className="rounded-full bg-[var(--mustard)]/15 px-3 py-1 text-xs font-semibold text-[var(--mustard)]">{badge}</span>}
+      </div>
+      <div className={`grid gap-3 p-5 sm:p-6 ${cards === 3 ? "sm:grid-cols-3" : cards === 2 ? "sm:grid-cols-2" : ""}`}>
+        {regOn && (
+          <div className="rounded-xl border bg-secondary/60 p-4" data-testid="fee-registration">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Ticket className="h-4 w-4 text-primary" aria-hidden="true" />{s.register_fee_reg_label ?? "Registration"}</div>
+            <p className="mt-2 font-display text-2xl font-bold text-foreground">{fmtFee(regAmt)}</p>
+            {(s.register_fee_reg_desc ?? "Event registration fee per rider.") && <p className="mt-1 text-sm text-muted-foreground">{s.register_fee_reg_desc ?? "Event registration fee per rider."}</p>}
+          </div>
+        )}
+        {couponOn && (
+          <div className="rounded-xl border bg-secondary/60 p-4" data-testid="fee-coupon">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><UtensilsCrossed className="h-4 w-4 text-primary" aria-hidden="true" />{s.register_fee_coupon_label ?? "Food & Beverages coupon"}</div>
+            <p className="mt-2 font-display text-2xl font-bold text-foreground">{fmtFee(couponAmt)}</p>
+            {(s.register_fee_coupon_desc ?? "Redeemable on Food & Beverages for 3 days.") && <p className="mt-1 text-sm text-muted-foreground">{s.register_fee_coupon_desc ?? "Redeemable on Food & Beverages for 3 days."}</p>}
+          </div>
+        )}
+        <div className="rounded-xl border border-[var(--terracotta)]/50 bg-[var(--terracotta)]/5 p-4" data-testid="fee-total">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--terracotta)]"><IndianRupee className="h-4 w-4" aria-hidden="true" />{s.register_fee_total_label ?? "Total"}</div>
+          <p className="mt-2 font-display text-2xl font-bold text-[var(--terracotta)]">{fmtFee(total)} <span className="text-sm font-semibold">INR</span></p>
+          {(s.register_fee_total_desc ?? "Registration + F&B coupon.") && <p className="mt-1 text-sm text-muted-foreground">{s.register_fee_total_desc ?? "Registration + F&B coupon."}</p>}
+        </div>
+      </div>
+      {note && (
+        <div className="flex items-start gap-3 border-t bg-[var(--mustard)]/10 px-5 py-3 text-sm text-foreground sm:px-6" data-testid="fee-note">
+          <Truck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <p>{note}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function PkgSelect({ packages, value, onChange, testId }) {
   return (
     <Select value={value || ""} onValueChange={onChange}>
@@ -141,36 +199,7 @@ export default function Register() {
           </Select>
         )}
       </PageHeader>
-      <section className="mb-6 overflow-hidden rounded-2xl border border-[var(--mustard)]/40 bg-card shadow-sm" data-testid="fee-breakdown">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--chocolate)] px-5 py-4 text-[#f4e7d3] sm:px-6">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--mustard)]">Registration fee</p>
-            <p className="font-display text-xl font-bold">What your ₹7,000 covers</p>
-          </div>
-          <span className="rounded-full bg-[var(--mustard)]/15 px-3 py-1 text-xs font-semibold text-[var(--mustard)]">Per rider · 3 days</span>
-        </div>
-        <div className="grid gap-3 p-5 sm:grid-cols-3 sm:p-6">
-          <div className="rounded-xl border bg-secondary/60 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Ticket className="h-4 w-4 text-primary" aria-hidden="true" />Registration</div>
-            <p className="mt-2 font-display text-2xl font-bold text-foreground">₹5,500</p>
-            <p className="mt-1 text-sm text-muted-foreground">Event registration fee per rider.</p>
-          </div>
-          <div className="rounded-xl border bg-secondary/60 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><UtensilsCrossed className="h-4 w-4 text-primary" aria-hidden="true" />Food &amp; Beverages coupon</div>
-            <p className="mt-2 font-display text-2xl font-bold text-foreground">₹1,500</p>
-            <p className="mt-1 text-sm text-muted-foreground">Redeemable on Food &amp; Beverages for 3 days.</p>
-          </div>
-          <div className="rounded-xl border border-[var(--terracotta)]/50 bg-[var(--terracotta)]/5 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--terracotta)]"><IndianRupee className="h-4 w-4" aria-hidden="true" />Total</div>
-            <p className="mt-2 font-display text-2xl font-bold text-[var(--terracotta)]">₹7,000 <span className="text-sm font-semibold">INR</span></p>
-            <p className="mt-1 text-sm text-muted-foreground">Registration + F&amp;B coupon.</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3 border-t bg-[var(--mustard)]/10 px-5 py-3 text-sm text-foreground sm:px-6">
-          <Truck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <p><b>Food &amp; Beverages QR band</b> will be shipped to your club address in advance.</p>
-        </div>
-      </section>
+      <FeeBreakdown site={site} />
       <div className="mb-6"><LiveSlots eventId={ev.id} /></div>
       {user.club_status !== "verified" && (
         <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-club-warning">
