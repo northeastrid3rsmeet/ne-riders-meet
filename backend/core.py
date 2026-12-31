@@ -38,6 +38,41 @@ def new_id():
     return str(uuid.uuid4())
 
 
+async def notify_user(uid: str | None, text: str, *, kind: str = "info", link: str | None = None):
+    if not uid:
+        return
+    doc = {"id": new_id(), "user_id": uid, "read": False, "created_at": now_iso(), "kind": kind, "text": text}
+    if link:
+        doc["link"] = link
+    await db.notifications.insert_one(doc)
+
+
+APPROVER_ROLES = ["super_admin", "registration_admin", "finance_admin"]
+
+
+async def notify_approvers(text: str, *, kind: str = "request", link: str | None = None,
+                           club_id: str | None = None, state_id: str | None = None,
+                           exclude_uid: str | None = None) -> int:
+    ors = [{"roles": {"$in": APPROVER_ROLES}}]
+    if club_id:
+        ors.append({"roles": "club_moderator", "club_scope": club_id})
+    if state_id:
+        ors.append({"roles": "state_spoc", "state_scope": state_id})
+    query = {"$or": ors, "status": {"$ne": "disabled"}}
+    if exclude_uid:
+        query["id"] = {"$ne": exclude_uid}
+    staff = await db.users.find(query, {"_id": 0, "id": 1}).to_list(1000)
+    docs = []
+    for s in staff:
+        doc = {"id": new_id(), "user_id": s["id"], "read": False, "created_at": now_iso(), "kind": kind, "text": text}
+        if link:
+            doc["link"] = link
+        docs.append(doc)
+    if docs:
+        await db.notifications.insert_many(docs)
+    return len(docs)
+
+
 def hash_pw(pw: str) -> str:
     return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
 

@@ -15,7 +15,7 @@ function Player({ s, bg }) {
   if (id) return <iframe src={ytSrc(id, bg)} title={s.home_video_title || "NERM reel"} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
     className={bg ? "pointer-events-none absolute left-1/2 top-1/2 h-[56.25vw] min-h-full w-[177.78vh] min-w-full -translate-x-1/2 -translate-y-1/2" : "aspect-video w-full"} data-testid={bg ? "home-video-bg" : "home-video-player"} />;
   const src = `${API}/home-video?v=${encodeURIComponent(s.home_video_path)}`;
-  return bg ? <video src={src} autoPlay muted loop playsInline className="absolute inset-0 h-full w-full object-cover" data-testid="home-video-bg" />
+  return bg ? <video src={src} autoPlay muted loop playsInline className="h-film__media" data-testid="home-video-bg" />
     : <video src={src} autoPlay controls playsInline className="aspect-video w-full bg-black" data-testid="home-video-player" />;
 }
 
@@ -30,15 +30,35 @@ export function HomeVideo({ s }) {
   const [open, setOpen] = useState(false);
   if (!youtubeId(s.home_video_url) && !s.home_video_path) return null;
   return (
-    <section className="relative h-[56vw] max-h-[70vh] min-h-[260px] overflow-hidden bg-[var(--chocolate)]" data-testid="home-video-section">
-      <Player s={s} bg />
-      <div className="absolute inset-0 bg-gradient-to-t from-[#2b1a0e]/85 via-[#2b1a0e]/20 to-transparent" />
-      <button onClick={() => setOpen(true)} aria-label="Play video with sound" data-testid="home-video-play"
-        className="absolute left-5 top-5 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--mustard)] text-[var(--chocolate)] shadow-xl ring-8 ring-[var(--mustard)]/25 transition-transform hover:scale-110 sm:left-8 sm:top-8 sm:h-20 sm:w-20">
-        <Play className="ml-1 h-7 w-7 fill-current sm:h-9 sm:w-9" />
-        <span className="absolute inset-0 animate-ping rounded-full bg-[var(--mustard)]/30" />
-      </button>
-      {s.home_video_title && <p className="font-display absolute bottom-6 left-5 right-5 text-2xl font-bold tracking-wide text-[#f8eddc] sm:left-8 sm:text-4xl" data-testid="home-video-title">{s.home_video_title}</p>}
+    <section className="h-film h-section" data-testid="home-video-section" aria-label="NERM film">
+      <div className="h-container">
+        <div className="h-film__head">
+          <p className="h-eyebrow">From the road</p>
+          <p className="h-film__note">Press play. Sound on, helmet off.</p>
+        </div>
+
+        <div className="h-film__frame">
+          <Player s={s} bg />
+          <div className="h-film__shade" aria-hidden="true" />
+          <span className="h-film__grain" aria-hidden="true" />
+          <button onClick={() => setOpen(true)} aria-label="Play video with sound" data-testid="home-video-play" className="h-film__play">
+            <Play size={26} aria-hidden="true" />
+          </button>
+          {s.home_video_title ? (
+            <p className="h-film__title" data-testid="home-video-title">
+              <span className="h-film__title-rule" aria-hidden="true" />
+              {s.home_video_title}
+            </p>
+          ) : null}
+        </div>
+
+        <p className="h-film__caption">
+          <span>NERM film</span>
+          <span aria-hidden="true">—</span>
+          <span>The long way home, filmed across the North East.</span>
+        </p>
+      </div>
+
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-4xl border-0 bg-black p-0 [&>button]:hidden" data-testid="home-video-dialog">
           <DialogTitle className="sr-only">{s.home_video_title || "NERM video"}</DialogTitle>

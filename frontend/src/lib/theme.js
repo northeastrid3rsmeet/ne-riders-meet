@@ -1,7 +1,7 @@
 export const PRESETS = {
-  leones: { label: "Leones Crimson (host club + NERM)", primary: "#b3121b", highlight: "#f2c14e", dark: "#1c1012", green: "#2e7454", background: "#faf6f2" },
+  leones: { label: "Ridge Road Editorial (NERM)", primary: "#b3161d", highlight: "#e0a526", dark: "#5a0d10", green: "#3b6e44", background: "#f7f0e5" },
   forest: { label: "NERM Forest", primary: "#2e7454", highlight: "#e9b949", dark: "#13231b", green: "#2e7454", background: "#f5f7f3" },
-  earth: { label: "African Earth", primary: "#b5532f", highlight: "#e0a526", dark: "#3a2312", green: "#3b6e44", background: "#faf7f2" },
+  earth: { label: "Ridge Road Red", primary: "#b3161d", highlight: "#e0a526", dark: "#5a0d10", green: "#3b6e44", background: "#f7f0e5" },
   monsoon: { label: "Monsoon Teal", primary: "#0f766e", highlight: "#f59e0b", dark: "#0b1f24", green: "#15803d", background: "#f3f7f7" },
   dusk: { label: "Hill Dusk", primary: "#9d174d", highlight: "#fb923c", dark: "#1e1b2e", green: "#3f6212", background: "#f8f5f8" },
 };

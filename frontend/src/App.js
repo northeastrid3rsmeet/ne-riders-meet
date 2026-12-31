@@ -24,6 +24,7 @@ import AdminClubs from "@/pages/admin/AdminClubs";
 import AdminMembers from "@/pages/admin/AdminMembers";
 import AdminContent, { AdminAudit, AdminReports } from "@/pages/admin/AdminContent";
 import AdminTemplates from "@/pages/admin/AdminTemplates";
+import AdminLiveChat from "@/pages/admin/AdminLiveChat";
 import AdminStore from "@/pages/admin/AdminStore";
 import AdminDownloads from "@/pages/admin/AdminDownloads";
 import Store from "@/pages/Store";
@@ -64,26 +65,25 @@ export default function App() {
             <Route path="/club-approvals" element={<Private><ClubApprovals /></Private>} />
             <Route path="/sos-monitor" element={<Private staff><SosMonitor /></Private>} />
             <Route path="/gate" element={<Private staff><div className="px-4 py-6"><GateScanner /></div></Private>} />
-            <Route path="/admin" element={<Private staff><AdminLayout /></Private>}>
-              <Route index element={<AdminDashboard />} />
-              <Route path="/admin/verification" element={<AdminRegistrations queue />} />
-              <Route path="/admin/registrations" element={<AdminRegistrations />} />
-              <Route path="/admin/payments" element={<AdminPayments />} />
-              <Route path="/admin/gate" element={<GateScanner />} />
-              <Route path="/admin/events" element={<AdminEvents />} />
-              <Route path="/admin/clubs" element={<AdminClubs />} />
-              <Route path="/admin/members" element={<AdminMembers />} />
-              <Route path="/admin/content" element={<AdminContent />} />
-              <Route path="/admin/templates" element={<AdminTemplates />} />
-              <Route path="/admin/store" element={<AdminStore />} />
-              <Route path="/admin/transfers" element={<AdminTransfers />} />
-              <Route path="/admin/emails" element={<AdminEmails />} />
-              <Route path="/admin/club-logins" element={<AdminClubLogins />} />
-              <Route path="/admin/support" element={<AdminSupport />} />
-              <Route path="/admin/reports" element={<AdminReports />} />
-              <Route path="/admin/downloads" element={<AdminDownloads />} />
-              <Route path="/admin/audit" element={<AdminAudit />} />
-            </Route>
+            <Route path="/admin" element={<Private staff><AdminLayout><AdminDashboard /></AdminLayout></Private>} />
+            <Route path="/admin/verification" element={<Private staff><AdminLayout><AdminRegistrations queue /></AdminLayout></Private>} />
+            <Route path="/admin/registrations" element={<Private staff><AdminLayout><AdminRegistrations /></AdminLayout></Private>} />
+            <Route path="/admin/payments" element={<Private staff><AdminLayout><AdminPayments /></AdminLayout></Private>} />
+            <Route path="/admin/gate" element={<Private staff><AdminLayout><GateScanner /></AdminLayout></Private>} />
+            <Route path="/admin/events" element={<Private staff><AdminLayout><AdminEvents /></AdminLayout></Private>} />
+            <Route path="/admin/clubs" element={<Private staff><AdminLayout><AdminClubs /></AdminLayout></Private>} />
+            <Route path="/admin/members" element={<Private staff><AdminLayout><AdminMembers /></AdminLayout></Private>} />
+            <Route path="/admin/content" element={<Private staff><AdminLayout><AdminContent /></AdminLayout></Private>} />
+            <Route path="/admin/templates" element={<Private staff><AdminLayout><AdminTemplates /></AdminLayout></Private>} />
+            <Route path="/admin/live-chat" element={<Private staff><AdminLayout><AdminLiveChat /></AdminLayout></Private>} />
+            <Route path="/admin/store" element={<Private staff><AdminLayout><AdminStore /></AdminLayout></Private>} />
+            <Route path="/admin/transfers" element={<Private staff><AdminLayout><AdminTransfers /></AdminLayout></Private>} />
+            <Route path="/admin/emails" element={<Private staff><AdminLayout><AdminEmails /></AdminLayout></Private>} />
+            <Route path="/admin/club-logins" element={<Private staff><AdminLayout><AdminClubLogins /></AdminLayout></Private>} />
+            <Route path="/admin/support" element={<Private staff><AdminLayout><AdminSupport /></AdminLayout></Private>} />
+            <Route path="/admin/reports" element={<Private staff><AdminLayout><AdminReports /></AdminLayout></Private>} />
+            <Route path="/admin/downloads" element={<Private staff><AdminLayout><AdminDownloads /></AdminLayout></Private>} />
+            <Route path="/admin/audit" element={<Private staff><AdminLayout><AdminAudit /></AdminLayout></Private>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

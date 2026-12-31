@@ -8,7 +8,7 @@ from html import escape
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import audit, current_user, db, has_role, hash_pw, make_token, mod_clubs, new_id, new_rider_code, now, now_iso, public_user, require, verify_pw
+from core import audit, current_user, db, has_role, hash_pw, make_token, mod_clubs, new_id, new_rider_code, notify_approvers, now, now_iso, public_user, require, verify_pw
 from emailer import EMAIL_FROM_NAME, encrypt_secret, send_email, smtp_config, smtp_user
 from logic import ACTIVE_REG, has_cap
 from email_codes import check_code, send_code
@@ -135,6 +135,8 @@ async def register_club(body: ClubRegIn, user=Depends(current_user)):
          "club_type": "NON_NEAR", "status": "pending", "submitted_by": user["id"], "submitted_by_name": user["name"], "created_at": now_iso()}
     await db.clubs.insert_one(c.copy())
     await audit(user, "club.submitted", "club", c["id"])
+    await notify_approvers(f"New club registration: {c['name']} by {c['president_name']} — awaiting approval",
+                           kind="club", link="/admin/clubs", exclude_uid=user["id"])
     return {k: v for k, v in c.items() if k != "_id"}
 
 
@@ -183,6 +185,8 @@ async def register_club_guest(name: str = Form(..., min_length=3, max_length=100
          "submitted_by": None, "submitted_by_name": f"{president_name.strip()} (club email verified)", "email_verified": True, "created_at": now_iso()}
     await db.clubs.insert_one(c.copy())
     await audit(None, "club.submitted", "club", c["id"])
+    await notify_approvers(f"New club registration: {c['name']} by {c['president_name']} — awaiting approval",
+                           kind="club", link="/admin/clubs")
     return {"ok": True, "id": c["id"], "status": "pending"}
 
 
@@ -360,8 +364,23 @@ async def restore_club(cid: str, user=Depends(require("registration_admin"))):
     return {"ok": True}
 
 
-# ---------- NEAR clubs: Excel import + bulk moderator logins ----------
-IMPORT_COLS = ["Club name", "State code", "City", "Club email", "WhatsApp", "President name", "Moderator name", "Moderator email", "Moderator phone"]
+# ---------- Clubs: Excel import + bulk moderator logins ----------
+IMPORT_COLS = ["Club Name", "President/Moderator Name", "Email ID", "Phone Number"]
+IMPORT_HEADERS = {
+    "club name": "name", "club": "name", "name": "name",
+    "president/moderator name": "contact_name", "president / moderator name": "contact_name",
+    "president or moderator name": "contact_name", "president moderator name": "contact_name",
+    "president name": "president_name", "moderator name": "moderator_name",
+    "email id": "email_id", "e-mail id": "email_id", "email": "email_id",
+    "club email": "club_email", "moderator email": "moderator_email",
+    "phone number": "phone", "phone": "phone", "whatsapp": "whatsapp",
+    "moderator phone": "moderator_phone", "state code": "state", "state": "state",
+    "city": "city", "club type": "club_type",
+}
+
+
+def _import_header(value: str) -> str:
+    return re.sub(r"\s+", " ", str(value or "").strip().lower().replace("_", " "))
 
 
 async def welcome_moderator(club: dict, email: str, name: str):
@@ -379,8 +398,6 @@ async def welcome_moderator(club: dict, email: str, name: str):
 
 
 async def near_login(club: dict, email: str, name: str, phone: str = "") -> str:
-    if club.get("club_type") != "NEAR":
-        return "skipped: not a NEAR club"
     email = (email or "").strip().lower()
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         return "skipped: no valid moderator email"
@@ -398,9 +415,9 @@ async def import_template(user=Depends(require("registration_admin"))):
     from fastapi.responses import StreamingResponse
     wb = Workbook()
     ws = wb.active
-    ws.title = "NEAR clubs"
+    ws.title = "Clubs"
     ws.append(IMPORT_COLS)
-    ws.append(["Example Riders Club", "TR", "Agartala", "club@example.com", "9876543210", "President Name", "Moderator Name", "moderator@example.com", "9876543210"])
+    ws.append(["Example Riders Club", "President / Moderator Name", "moderator@example.com", "9876543210"])
     st = wb.create_sheet("State codes")
     st.append(["Code", "State"])
     for s in await db.states.find({}, {"_id": 0, "code": 1, "name": 1}).sort("name", 1).to_list(100):
@@ -424,22 +441,36 @@ async def import_clubs(file: UploadFile = File(...), create_logins: bool = Form(
         rows = list(ws.iter_rows(values_only=True))
     except Exception:
         raise HTTPException(400, "This file could not be read as an Excel sheet")
-    head = [str(h or "").strip().lower() for h in rows[0]] if rows else []
-    col = {c: head.index(c.lower()) for c in IMPORT_COLS if c.lower() in head}
-    if "Club name" not in col:
-        raise HTTPException(400, "The first row must contain the template headings (Club name, State code, …)")
+    head = [_import_header(h) for h in rows[0]] if rows else []
+    col = {}
+    for j, h in enumerate(head):
+        key = IMPORT_HEADERS.get(h)
+        if key and key not in col:
+            col[key] = j
+    if "name" not in col:
+        raise HTTPException(400, "The first row must contain these headings: Club Name, President/Moderator Name, Email ID, Phone Number")
     states = {(s.get("code") or "").upper(): s["id"] for s in await db.states.find({}, {"_id": 0, "id": 1, "code": 1}).to_list(100)}
-    out = []
+    out, club_ids = [], []
     for i, r in enumerate(rows[1:501], start=2):
-        v = {c: str(r[j]).strip() if j < len(r) and r[j] is not None else "" for c, j in col.items()}
-        name = v.get("Club name", "")
+        def cell(key):
+            j = col.get(key)
+            return str(r[j]).strip() if j is not None and j < len(r) and r[j] is not None else ""
+        name = cell("name")
         if not name:
             continue
         if name.lower() == "example riders club":
             continue
-        fields = {"name": name, "club_type": "NEAR", "city": v.get("City", ""), "email": v.get("Club email", "").lower(),
-                  "whatsapp": v.get("WhatsApp", ""), "president_name": v.get("President name", ""), "contact_name": v.get("President name", "")}
-        sc = v.get("State code", "").upper()
+        contact = cell("contact_name")
+        pres = cell("president_name") or contact
+        mod_name = cell("moderator_name") or contact or pres
+        club_email = (cell("club_email") or cell("email_id")).lower()
+        mod_email = (cell("moderator_email") or cell("email_id") or club_email).lower()
+        phone = cell("phone") or cell("moderator_phone") or cell("whatsapp")
+        fields = {"name": name, "club_type": (cell("club_type") or "NEAR").upper(), "city": cell("city"),
+                  "email": club_email or mod_email, "whatsapp": cell("whatsapp") or phone,
+                  "president_name": pres, "moderator_name": mod_name, "contact_name": contact or pres or mod_name,
+                  "moderator_email": mod_email, "moderator_phone": cell("moderator_phone") or phone}
+        sc = cell("state").upper()
         if sc and sc not in states:
             out.append({"row": i, "club": name, "result": f"skipped: unknown state code {sc}"})
             continue
@@ -455,11 +486,13 @@ async def import_clubs(file: UploadFile = File(...), create_logins: bool = Form(
             c = {"id": new_id(), "status": "active", "created_at": now_iso(), "source": "excel_import"} | fields
             await db.clubs.insert_one(c.copy())
             res = "added"
-        if create_logins and (v.get("Moderator email") or fields.get("email")):
-            res += "; " + await near_login(c, v.get("Moderator email") or fields.get("email"), v.get("Moderator name") or fields.get("president_name", ""), v.get("Moderator phone", ""))
+        club_ids.append(c["id"])
+        if create_logins and (c.get("moderator_email") or c.get("email")):
+            res += "; " + await near_login(c, c.get("moderator_email") or c.get("email"), c.get("moderator_name") or c.get("president_name") or "", c.get("moderator_phone") or "")
         out.append({"row": i, "club": name, "result": res})
     await audit(user, "club.import", "club", "bulk", after={"rows": len(out)})
-    return {"rows": out, "added": sum(1 for o in out if o["result"].startswith("added")), "updated": sum(1 for o in out if o["result"].startswith("updated"))}
+    return {"rows": out, "club_ids": club_ids, "added": sum(1 for o in out if o["result"].startswith("added")),
+            "updated": sum(1 for o in out if o["result"].startswith("updated"))}
 
 
 class BulkLoginsIn(BaseModel):
@@ -468,9 +501,12 @@ class BulkLoginsIn(BaseModel):
 
 @router.post("/admin/club-logins/bulk")
 async def bulk_logins(body: BulkLoginsIn, user=Depends(require())):
-    q = {"club_type": "NEAR", "status": "active"} | ({"id": {"$in": body.club_ids}} if body.club_ids else {})
+    q = {"status": "active"} | ({"id": {"$in": body.club_ids}} if body.club_ids else {})
     out = []
     for c in await db.clubs.find(q, P).sort("name", 1).to_list(500):
-        out.append({"club": c["name"], "email": c.get("email") or "", "result": await near_login(c, c.get("email") or "", c.get("president_name") or "")})
+        email = c.get("moderator_email") or c.get("email") or ""
+        name = c.get("moderator_name") or c.get("president_name") or c.get("contact_name") or c["name"]
+        phone = c.get("moderator_phone") or c.get("whatsapp") or ""
+        out.append({"club": c["name"], "club_id": c["id"], "email": email, "result": await near_login(c, email, name, phone)})
     await audit(user, "club_login.bulk", "club", "bulk", after={"count": len(out)})
     return {"rows": out, "created": sum(1 for o in out if o["result"].startswith("login created"))}

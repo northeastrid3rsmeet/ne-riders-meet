@@ -30,8 +30,8 @@ function Header({ user, refresh }) {
     } catch (err) { toast.error(errMsg(err)); } finally { setBusy(false); }
   };
   return (
-    <div className="overflow-hidden rounded-xl border bg-[#b5532f] text-white">
-      <div className="tribal-pattern h-3 opacity-80" />
+    <div className="overflow-hidden rounded-[18px] border border-[rgba(244,231,211,0.18)] bg-[#5a0d10] text-[#f4e7d3] shadow-[0_26px_55px_-38px_rgba(90,13,16,0.8)]">
+      <div className="tribal-pattern h-2" />
       <div className="flex flex-col items-center gap-5 p-6 sm:flex-row sm:items-center sm:p-8">
         <div className="relative">
           <Avatar path={user.photo_path} name={user.name} className="h-28 w-28 border-4 border-white/80 text-3xl" />
@@ -41,11 +41,11 @@ function Header({ user, refresh }) {
           <input ref={ref} type="file" accept="image/*" className="hidden" onChange={pick} />
         </div>
         <div className="flex-1 text-center sm:text-left">
-          <h1 className="font-display text-3xl font-bold" data-testid="profile-name">{user.name}</h1>
-          <p className="tnum mt-1 text-sm font-semibold tracking-wider text-[#fde7c2]" data-testid="profile-rider-code">{user.rider_code}</p>
-          <p className="mt-1 text-sm text-white/85">{user.club_name ? `Member of ${user.club_name}` : "Independent rider"}</p>
+          <h1 className="font-serif-editorial text-4xl text-[#f4e7d3]" data-testid="profile-name">{user.name}</h1>
+          <p className="tnum mt-1 text-[13px] font-extrabold uppercase tracking-[0.14em] text-[#f2c66b]" data-testid="profile-rider-code">{user.rider_code}</p>
+          <p className="mt-1 text-sm text-[#f4e7d3]/80">{user.club_name ? `Member of ${user.club_name}` : "Independent rider"}</p>
         </div>
-        <Button variant="secondary" className="bg-[var(--chocolate)] text-[var(--mustard)] hover:bg-[#2b1a0e]" data-testid="view-digital-id" onClick={() => navigate("/id-card")}>
+        <Button variant="secondary" className="bg-[var(--chocolate)] text-[var(--mustard)] hover:bg-[#5a0d10]" data-testid="view-digital-id" onClick={() => navigate("/id-card")}>
           <IdCard className="mr-2 h-4 w-4" />View Digital ID
         </Button>
       </div>
@@ -166,7 +166,7 @@ export default function Profile() {
       {missing.length > 0 && (
         <div className="mt-4 flex items-start gap-3 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="profile-incomplete-banner">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>Complete your profile to register for NERM. Missing: <b>{missing.join(", ")}</b></span>
+          <span className="font-semibold">Complete your profile to register for NERM. Missing: {missing.join(", ")}</span>
         </div>
       )}
       <Tabs value={tab || params.get("tab") || (params.get("edit") || missing.length ? "details" : "nerm")} onValueChange={setTab} className="mt-6">

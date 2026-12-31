@@ -167,3 +167,40 @@ def test_store_product_order_and_manual_payment_flow():
             with suppress(Exception):
                 storage._disk_path(uploaded["storage_path"]).unlink()
         sync_db.users.delete_many({"email": {"$in": [admin_email, buyer_email]}})
+
+
+def test_live_chat_button_editable_and_toggleable():
+    api = _api_base()
+    admin, admin_email, admin_pw = _make_user(["super_admin"], "chatadm")
+    rider, rider_email, rider_pw = _make_user(["rider"], "chatrider")
+    keys = ("live_chat_enabled", "live_chat_title", "live_chat_image", "live_chat_greeting")
+    before = {k: (sync_db.settings.find_one({"id": "site"}) or {}).get(k) for k in keys}
+    try:
+        ah = _login(api, admin_email, admin_pw)
+        rh = _login(api, rider_email, rider_pw)
+        assert requests.get(f"{api}/chat/me", headers=rh, timeout=5).status_code == 200
+
+        r = requests.put(f"{api}/admin/settings", headers=ah, json={
+            "live_chat_enabled": False, "live_chat_title": "Ask NERM",
+            "live_chat_greeting": "Hi from Hilik", "live_chat_image": "/hilik-chat.png",
+        }, timeout=5)
+        assert r.status_code == 200, r.text
+        pub = requests.get(f"{api}/public/site", timeout=5).json()["settings"]
+        assert pub["live_chat_enabled"] is False and pub["live_chat_title"] == "Ask NERM"
+        assert pub["live_chat_greeting"] == "Hi from Hilik" and pub["live_chat_image"] == "/hilik-chat.png"
+        assert requests.get(f"{api}/chat/me", headers=rh, timeout=5).status_code == 403
+        assert requests.get(f"{api}/chat/stream", headers=rh, timeout=5).status_code == 403
+        assert requests.get(f"{api}/chat/me", headers=ah, timeout=5).status_code == 200
+
+        bad = requests.put(f"{api}/admin/settings", headers=ah, json={"live_chat_image": "javascript:alert(1)"}, timeout=5)
+        assert bad.status_code == 400
+
+        r = requests.put(f"{api}/admin/settings", headers=ah, json={
+            "live_chat_enabled": True, "live_chat_title": before.get("live_chat_title") or "",
+            "live_chat_image": before.get("live_chat_image") or "", "live_chat_greeting": before.get("live_chat_greeting") or "",
+        }, timeout=5)
+        assert r.status_code == 200, r.text
+        assert requests.get(f"{api}/chat/me", headers=rh, timeout=5).status_code == 200
+    finally:
+        sync_db.settings.update_one({"id": "site"}, {"$set": before}, upsert=True)
+        sync_db.users.delete_many({"email": {"$in": [admin_email, rider_email]}})

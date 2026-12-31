@@ -108,7 +108,7 @@ export default function AdminRegistrations({ queue = false }) {
   const load = useCallback(() => {
     if (!eventId) return;
     const params = { event_id: eventId, page, size: 25, ...Object.fromEntries(Object.entries(fl).filter(([, v]) => v)) };
-    api.get("/admin/registrations", { params }).then((r) => setData(r.data)).catch((e) => { toast.error(errMsg(e)); setData({ items: [], total: 0 }); });
+    api.get("/admin/registrations", { params }).then((r) => setData(r.data)).catch((e) => { toast.error(errMsg(e), { id: "admin-registrations-error" }); setData({ items: [], total: 0 }); });
   }, [eventId, fl, page]);
   useEffect(() => { load(); }, [load]);
   const set = (k) => (v) => { setPage(1); setFl({ ...fl, [k]: v }); };

@@ -103,7 +103,7 @@ export default function AdminTemplates() {
 
   const save = async () => {
     if (!HEX.test(String(f.email_tpl_accent || "").trim())) {
-      toast.error("Accent colour must look like #b5532f");
+      toast.error("Accent colour must look like #b3161d");
       return;
     }
     setSaving(true);
@@ -165,12 +165,12 @@ export default function AdminTemplates() {
               <Field label="Badge line above the heading" htmlFor="tpl-badge">
                 <Input id="tpl-badge" value={f.email_tpl_badge} onChange={set("email_tpl_badge")} data-testid="tpl-email-badge" />
               </Field>
-              <Field label="Accent colour" htmlFor="tpl-accent" hint={accentOk ? "Used for the check badge, heading accent, panel and button." : "Use a 6-digit hex colour like #b5532f."}>
+              <Field label="Accent colour" htmlFor="tpl-accent" hint={accentOk ? "Used for the check badge, heading accent, panel and button." : "Use a 6-digit hex colour like #b3161d."}>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
                     aria-label="Pick accent colour"
-                    value={accentOk ? f.email_tpl_accent : "#b5532f"}
+                    value={accentOk ? f.email_tpl_accent : "#b3161d"}
                     onChange={set("email_tpl_accent")}
                     className="h-9 w-11 cursor-pointer rounded-md border bg-background p-1"
                   />

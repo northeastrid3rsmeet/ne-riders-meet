@@ -6,7 +6,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from core import ROLES, audit, csv_safe, current_user, db, mod_clubs, normalize_identity_brands, spoc_states, has_role, hash_pw, is_staff, new_id, now_iso, paging, public_user, require
+from core import ROLES, audit, csv_safe, current_user, db, mod_clubs, normalize_identity_brands, notify_user, spoc_states, has_role, hash_pw, is_staff, new_id, now_iso, paging, public_user, require
 from logic import ACTIVE_REG, confirm_booking, event_or_404, expire_overdue, profile_missing, push_history, recalc_amount, refresh_booking
 from notify_mail import DEFAULT_SITE_URL, DEFAULTS as EMAIL_TPL_DEFAULTS, payment_verified, registration_verified, render_email
 from routes_public import ProfileIn, apply_profile, booking_detail
@@ -156,6 +156,12 @@ async def decide(reg_id: str, body: DecisionIn, user=Depends(REVIEWERS)):
     await audit(user, f"verification.{body.decision}", "registration", reg_id, before={"status": r["status"]},
                 after={"status": new}, reason=body.remarks)
     await refresh_booking(r["booking_id"], user)
+    dec_text = {
+        "approve": f"Your registration {r.get('reg_code') or reg_id} was approved by {user['name']}.",
+        "needs_info": f"More information is needed for your registration {r.get('reg_code') or reg_id}: {body.remarks.strip()}",
+        "reject": f"Your registration {r.get('reg_code') or reg_id} was rejected by {user['name']}: {body.remarks.strip()}",
+    }[body.decision]
+    await notify_user(r["rider_id"], dec_text, kind="registration", link="/bookings")
     if new == "VERIFIED":
         await registration_verified({**r, "status": new})
     return {"ok": True, "status": new}
@@ -192,6 +198,9 @@ async def override(reg_id: str, body: OverrideIn, user=Depends(REG_ADMIN)):
     await db.registrations.update_one({"id": reg_id}, {"$set": upd, **({"$unset": unset} if unset else {})})
     await recalc_amount(r["booking_id"])
     await refresh_booking(r["booking_id"], user)
+    if body.status != r["status"]:
+        await notify_user(r["rider_id"], f"Your registration {r.get('reg_code') or reg_id} status was changed to {body.status.replace('_', ' ').title()} by {user['name']}: {body.reason}",
+                          kind="registration", link="/bookings")
     if body.status in ("VERIFIED", "CONFIRMED"):
         await registration_verified({**r, **upd})
     await push_history(r["booking_id"], body.status.lower(), f"Admin override for {r['rider_name']}: {body.reason}", user)
@@ -243,6 +252,14 @@ class PayDecisionIn(BaseModel):
     received_amount: float | None = None
 
 
+async def _notify_booking_riders(booking_id: str, booking: dict, text: str, *, kind: str = "info"):
+    uids = {booking.get("created_by"), booking.get("rider_id")}
+    for r in await db.registrations.find({"booking_id": booking_id}, {"_id": 0, "rider_id": 1}).to_list(50):
+        uids.add(r.get("rider_id"))
+    for uid in uids:
+        await notify_user(uid, text, kind=kind, link="/bookings")
+
+
 @router.post("/bookings/{booking_id}/payment-decision")
 async def payment_decision(booking_id: str, body: PayDecisionIn, user=Depends(FIN_ADMIN)):
     b = await db.bookings.find_one({"id": booking_id}, P)
@@ -259,6 +276,8 @@ async def payment_decision(booking_id: str, body: PayDecisionIn, user=Depends(FI
             raise HTTPException(400, "This payment was already processed")
         await confirm_booking(b, user)
         await payment_verified(booking_id)
+        await _notify_booking_riders(booking_id, b, f"Payment for booking {b.get('ref') or booking_id} was approved by {user['name']}. Your pass is ready.",
+                                     kind="payment")
         await audit(user, "payment.approved", "booking", booking_id, after={"utr": b["payment"]["utr"]}, reason=body.reason)
     else:
         if not body.reason.strip():
@@ -271,6 +290,8 @@ async def payment_decision(booking_id: str, body: PayDecisionIn, user=Depends(FI
             "status": "payment_pending", "payment_deadline": deadline, "payment.rejected_reason": body.reason,
             "payment.rejected_by": user["name"], "payment.utr": None, "last_rejection": body.reason}})
         await push_history(booking_id, "payment_rejected", f"Payment proof rejected: {body.reason}", user)
+        await _notify_booking_riders(booking_id, b, f"Payment proof for booking {b.get('ref') or booking_id} was rejected by {user['name']}: {body.reason}. Please upload a new proof.",
+                                     kind="payment")
         await audit(user, "payment.rejected", "booking", booking_id, reason=body.reason)
     return await booking_detail(booking_id, user)
 
@@ -491,6 +512,65 @@ async def member_club_status(uid: str, body: dict, user=Depends(REVIEWERS)):
     return {"ok": True}
 
 
+async def _reviewable_member(uid: str, user: dict) -> dict:
+    u = await db.users.find_one({"id": uid}, P)
+    if not u or not u.get("club_id"):
+        raise HTTPException(404, "Member not found")
+    if not has_role(user, "registration_admin") and u["club_id"] not in mod_clubs(user):
+        club = await db.clubs.find_one({"id": u["club_id"]}, P)
+        if not club or club.get("state_id") not in spoc_states(user):
+            raise HTTPException(403, "Not your club")
+    return u
+
+
+def _parse_ban_years(body: dict) -> list[int]:
+    raw = body.get("years")
+    if raw is None and body.get("year") is not None:
+        raw = [body.get("year")]
+    if not isinstance(raw, list) or not raw:
+        raise HTTPException(400, "Select at least one year for the ban")
+    years = []
+    for value in raw:
+        try:
+            year = int(value)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Ban years must be valid years")
+        if year < 2000 or year > 2100:
+            raise HTTPException(400, "Ban years must be between 2000 and 2100")
+        years.append(year)
+    return sorted(set(years))
+
+
+@router.post("/members/{uid}/ban")
+async def member_ban(uid: str, body: dict, user=Depends(REVIEWERS)):
+    u = await _reviewable_member(uid, user)
+    if uid == user["id"]:
+        raise HTTPException(403, "You cannot ban yourself")
+    years = _parse_ban_years(body)
+    reason = str(body.get("reason") or "").strip()[:300]
+    await db.users.update_one({"id": uid}, {"$set": {
+        "ban_years": years, "ban_reason": reason, "banned_at": now_iso(), "banned_by": user["name"],
+        "banned_by_id": user["id"]}})
+    await db.notifications.insert_one({"id": new_id(), "user_id": uid, "read": False, "created_at": now_iso(),
+                                       "text": f"You are banned from NERM registration for {', '.join(map(str, years))} by {user['name']}"})
+    await audit(user, "club_membership.banned", "user", uid, before={"ban_years": u.get("ban_years") or []},
+                after={"ban_years": years, "reason": reason})
+    return {"ok": True, "ban_years": years}
+
+
+@router.post("/members/{uid}/reinstate")
+async def member_reinstate(uid: str, user=Depends(REVIEWERS)):
+    u = await _reviewable_member(uid, user)
+    await db.users.update_one({"id": uid}, {"$set": {
+        "ban_years": [], "ban_reason": "", "reinstated_at": now_iso(), "reinstated_by": user["name"]},
+        "$unset": {"banned_at": "", "banned_by": "", "banned_by_id": ""}})
+    await db.notifications.insert_one({"id": new_id(), "user_id": uid, "read": False, "created_at": now_iso(),
+                                       "text": f"Your NERM registration ban was removed by {user['name']}"})
+    await audit(user, "club_membership.reinstated", "user", uid, before={"ban_years": u.get("ban_years") or []},
+                after={"ban_years": []})
+    return {"ok": True}
+
+
 @router.post("/states")
 async def add_state(body: dict, user=Depends(REG_ADMIN)):
     s = {"id": new_id()} | pick(body, ["code", "name"])
@@ -624,7 +704,9 @@ SETTINGS_FIELDS = ["site_name", "tagline", "hero_title", "hero_subtitle", "about
                    "footer_cta_title", "footer_cta_subtitle", "footer_cta_button", "extra_countries",
                    "identity_badge", "identity_title", "identity_text", "identity_brands",
                    "hero_eyebrow", "hero_cta_primary_guest", "hero_cta_primary_member", "hero_cta_secondary", "hero_event_line", "hero_logo_url", "about_image_path",
+                   "showroom_meet_image", "showroom_ride_image", "showroom_pack_image", "showroom_pass_image",
                    "event_badge_open", "event_badge_closed", "event_cta_member", "event_cta_guest", "register_buttons_open",
+                   "live_chat_enabled", "live_chat_title", "live_chat_image", "live_chat_greeting",
                    "register_fee_show", "register_fee_eyebrow", "register_fee_title", "register_fee_badge",
                    "register_fee_reg_show", "register_fee_reg_label", "register_fee_reg_amount", "register_fee_reg_desc",
                    "register_fee_coupon_show", "register_fee_coupon_label", "register_fee_coupon_amount", "register_fee_coupon_desc",
@@ -657,6 +739,18 @@ async def put_settings(body: dict, user=Depends(REG_ADMIN)):
     for k in ("theme_primary", "theme_highlight", "theme_dark", "theme_green", "theme_background"):
         if upd.get(k) and not re.match(r"^#[0-9a-fA-F]{6}$", str(upd[k])):
             raise HTTPException(400, "Colours must look like #b3121b")
+    for k in ("live_chat_title", "live_chat_image", "live_chat_greeting"):
+        if k in upd:
+            upd[k] = str(upd[k] or "").strip()
+    if upd.get("live_chat_image") and not re.match(r"^(https?://|/)", upd["live_chat_image"]):
+        raise HTTPException(400, "Live chat image must be an uploaded file or a full URL")
+    for k in ("showroom_meet_image", "showroom_ride_image", "showroom_pack_image", "showroom_pass_image"):
+        if k in upd:
+            upd[k] = str(upd[k] or "").strip()
+            if upd[k] and not re.match(r"^(https?://|/)", upd[k]):
+                raise HTTPException(400, "Showroom slide image must be an uploaded file or a full URL")
+    if "live_chat_enabled" in upd:
+        upd["live_chat_enabled"] = bool(upd["live_chat_enabled"])
     if "identity_brands" in upd:
         try:
             upd["identity_brands"] = normalize_identity_brands(upd["identity_brands"])

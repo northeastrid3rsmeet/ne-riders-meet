@@ -13,9 +13,10 @@ from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 
 from core import (NO_ID, SUPER_ADMIN_EMAILS, audit, current_user, db, has_role, hash_pw, is_staff, make_token, mod_clubs,
-                  new_id, new_rider_code, next_seq, now, now_iso, public_user, refresh_rider_code, rider_query, user_from_auth, verify_pw)
+                  new_id, new_rider_code, next_seq, notify_approvers, now, now_iso, public_user, refresh_rider_code, rider_query,
+                  user_from_auth, verify_pw)
 from logic import (ACTIVE_REG, ATTENDED, eligible_phase, event_or_404, expire_overdue, has_cap, profile_missing, push_history,
-                   rand_code, recalc_amount, refresh_booking, usage)
+                   rand_code, recalc_amount, refresh_booking, registration_eligibility, usage)
 from pymongo.errors import DuplicateKeyError
 from storage import APP_NAME, MIME_TYPES, get_object, put_object
 from notify_mail import registration_verified
@@ -464,9 +465,22 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
             raise HTTPException(400, "A 'For myself' booking must contain only you")
         if any(p[0]["id"] == rider["id"] for p in prepared):
             raise HTTPException(400, "The same rider is listed twice")
-        missing = profile_missing(rider)
-        if missing:
-            raise HTTPException(400, f"{rider['name']} ({code}) must complete their profile first: {', '.join(missing)}")
+        block_kind, block_why = registration_eligibility(rider, ev)
+        if block_kind:
+            if rider["id"] == user["id"]:
+                if block_kind == "banned":
+                    msg = "You are " + block_why[3:]
+                elif (block_why or "").startswith("is waiting for their club moderator"):
+                    msg = "You are waiting for your club moderator to approve your membership"
+                elif (block_why or "").startswith("is "):
+                    msg = "You are " + block_why[3:]
+                elif block_kind == "profile":
+                    msg = "You must complete your profile first: " + block_why.split(": ", 1)[-1]
+                else:
+                    msg = "You " + block_why
+            else:
+                msg = f"{rider['name']} ({code}) {block_why}"
+            raise HTTPException(400, msg)
         if await db.registrations.find_one({"event_id": event_id, "rider_id": rider["id"], "status": {"$in": ACTIVE_REG}}):
             raise HTTPException(400, f"{rider['name']} ({code}) is already registered for this event")
         if await db.bookings.find_one({"event_id": event_id, "status": "payment_review", "rider_ids": rider["id"]}):
@@ -544,6 +558,12 @@ async def create_booking(event_id: str, body: BookingIn, user=Depends(current_us
     await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "awaiting_verification"}})
     await push_history(booking_id, "submitted", f"Booking submitted for {len(prepared)} rider(s)", user)
     await audit(user, "booking.created", "booking", booking_id, after={"ref": booking["ref"], "riders": codes})
+    pending_regs = await db.registrations.count_documents({"booking_id": booking_id, "status": "PENDING_VERIFICATION"})
+    if pending_regs:
+        note = f"New registration {booking['ref']} by {user['name']} — {pending_regs} rider(s) awaiting your confirmation"
+    else:
+        note = f"New registration {booking['ref']} by {user['name']} — {len(prepared)} rider(s), awaiting payment"
+    await notify_approvers(note, kind="registration", link="/admin/registrations", exclude_uid=user["id"])
     await refresh_booking(booking_id, user)
     for reg in await db.registrations.find({"booking_id": booking_id, "status": {"$in": ["VERIFIED", "CONFIRMED"]}}, {"_id": 0}).to_list(100):
         await registration_verified(reg)
@@ -622,6 +642,8 @@ async def submit_payment(booking_id: str, body: PaymentIn, user=Depends(current_
         raise HTTPException(400, "This booking is not waiting for payment")
     await push_history(booking_id, "payment_review", f"Payment proof submitted (UTR {pay['utr']})", user)
     await audit(user, "payment.submitted", "booking", booking_id, after={"utr": pay["utr"]})
+    await notify_approvers(f"Payment proof submitted for {b['ref']} by {user['name']} (UTR {pay['utr']}) — awaiting your confirmation",
+                           kind="payment", link="/admin/payments", exclude_uid=user["id"])
     return await booking_detail(booking_id, user)
 
 
@@ -647,6 +669,8 @@ async def resubmit(reg_id: str, user=Depends(current_user)):
         raise HTTPException(400, "Nothing to resubmit")
     await db.registrations.update_one({"id": reg_id}, {"$set": {"status": "PENDING_VERIFICATION", "updated_at": now_iso()}})
     await push_history(r["booking_id"], "resubmitted", f"{r['rider_name']} updated details and resubmitted", user)
+    await notify_approvers(f"{r['rider_name']} resubmitted {r.get('code') or reg_id} — awaiting your confirmation",
+                           kind="registration", link="/admin/registrations", exclude_uid=user["id"])
     return {"ok": True}
 
 

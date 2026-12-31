@@ -7,15 +7,16 @@ import { Empty, PageHeader, Spinner, StatusPill } from "@/components/common";
 import { FormGrid, ImageUpload } from "./AdminEvents";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
+import BanControls from "@/components/BanControls";
 
 function Members({ club }) {
   const [items, setItems] = useState(null);
   const load = useCallback(() => api.get(`/admin/clubs/${club.id}/members`).then((r) => setItems(r.data)).catch((e) => { toast.error(errMsg(e)); setItems([]); }), [club.id]);
   useEffect(() => { load(); }, [load]);
-  const setStatus = async (id, status) => { try { await api.post(`/admin/members/${id}/club-status`, { status }); toast.success("Updated"); load(); } catch (e) { toast.error(errMsg(e)); } };
+  const setStatus = async (id, status) => { try { await api.post(`/admin/members/${id}/club-status`, { status }); toast.success(status === "verified" ? "Member approved" : "Member rejected"); load(); } catch (e) { toast.error(errMsg(e)); } };
   if (!items) return <Spinner />;
   if (!items.length) return <Empty title="No riders have selected this club yet" />;
   items.sort((a, b) => (a.club_status === "pending" ? -1 : 0) - (b.club_status === "pending" ? -1 : 0));
@@ -24,10 +25,11 @@ function Members({ club }) {
       {items.map((m) => (
         <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
           <span><b>{m.name}</b> <span className="text-xs text-muted-foreground">{m.rider_code} · {m.phone} {m.membership_ref && `· #${m.membership_ref}`}</span>{m.join_message && <span className="block text-xs">“{m.join_message}”</span>}</span>
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-2">
             <StatusPill status={m.club_status} />
-            {m.club_status !== "verified" && <Button size="sm" onClick={() => setStatus(m.id, "verified")} data-testid={`member-verify-${m.rider_code}`}>Verify</Button>}
-            {m.club_status !== "rejected" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setStatus(m.id, "rejected")} data-testid={`member-reject-${m.rider_code}`}>Not a member</Button>}
+            {m.club_status !== "verified" && <Button size="sm" onClick={() => setStatus(m.id, "verified")} data-testid={`member-verify-${m.rider_code}`}>Approve</Button>}
+            {m.club_status !== "rejected" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setStatus(m.id, "rejected")} data-testid={`member-reject-${m.rider_code}`}>Reject</Button>}
+            <BanControls member={m} onDone={load} />
           </span>
         </div>
       ))}
@@ -58,35 +60,52 @@ function ImportClubs({ onDone }) {
   const [logins, setLogins] = useState(true);
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginRows, setLoginRows] = useState(null);
   const template = async () => {
     try {
       const r = await api.get("/admin/clubs/import-template", { responseType: "blob" });
-      const a = document.createElement("a"); a.href = URL.createObjectURL(r.data); a.download = "nerm-near-clubs-template.xlsx"; a.click();
+      const a = document.createElement("a"); a.href = URL.createObjectURL(r.data); a.download = "nerm-clubs-template.xlsx"; a.click();
     } catch (e) { toast.error(errMsg(e)); }
   };
   const run = async () => {
     setBusy(true);
     try {
       const fd = new FormData(); fd.append("file", file); fd.append("create_logins", logins ? "true" : "false");
-      const r = (await api.post("/admin/clubs/import", fd)).data; setRes(r); toast.success(`${r.added} added, ${r.updated} updated`); onDone();
+      const r = (await api.post("/admin/clubs/import", fd)).data; setRes(r); setLoginRows(null); toast.success(`${r.added} added, ${r.updated} updated`); onDone();
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  const genLogins = async () => {
+    setLoginBusy(true);
+    try {
+      const r = (await api.post("/admin/club-logins/bulk", { club_ids: res?.club_ids || [] })).data;
+      setLoginRows(r.rows); toast.success(`${r.created} new moderator account(s) generated`);
+    } catch (e) { toast.error(errMsg(e)); } finally { setLoginBusy(false); }
   };
   return (
     <div className="space-y-4 text-sm" data-testid="club-import">
       <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
-        <li>Download the Excel template and fill one NEAR club per row (state code like TR, AS, ML – listed on the second sheet).</li>
-        <li>Add the moderator's name and email to create their email-code login. Leave it empty to use the club email.</li>
-        <li>Upload the sheet. Clubs with the same name are updated, not duplicated. Every imported club is marked NEAR.</li>
+        <li>Download the Excel template and fill one club per row with <b>Club Name</b>, <b>President/Moderator Name</b>, <b>Email ID</b> and <b>Phone Number</b>.</li>
+        <li>You can also add optional columns: State code, City, Club email, Club type, separate President / Moderator details.</li>
+        <li>Upload the sheet. Clubs with the same name are updated and moderator accounts are assigned to each club.</li>
       </ol>
       <Button variant="outline" onClick={template} data-testid="club-import-template"><Download className="mr-2 h-4 w-4" />Download template</Button>
       <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-3 hover:bg-secondary" data-testid="club-import-file">
         <Upload className="h-4 w-4" />{file ? file.name : "Choose the filled .xlsx file"}
         <input type="file" accept=".xlsx" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
       </label>
-      <label className="flex items-center gap-2"><Checkbox checked={logins} onCheckedChange={(v) => setLogins(!!v)} data-testid="club-import-logins" />Create moderator logins and send welcome emails</label>
+      <label className="flex items-center gap-2"><Checkbox checked={logins} onCheckedChange={(v) => setLogins(!!v)} data-testid="club-import-logins" />Create moderator logins and send welcome emails while importing</label>
       <Button onClick={run} disabled={!file || busy} data-testid="club-import-run">{busy ? "Importing…" : "Import clubs"}</Button>
       {res && <div className="max-h-64 divide-y overflow-y-auto rounded-md border" data-testid="club-import-result">
         {res.rows.map((r) => <p key={r.row} className="px-3 py-1.5"><span className="text-muted-foreground">Row {r.row}</span> <b>{r.club}</b> – {r.result}</p>)}</div>}
+      {res?.club_ids?.length > 0 && (
+        <div className="space-y-2">
+          <Button variant="outline" onClick={genLogins} disabled={loginBusy} data-testid="club-import-generate-logins">{loginBusy ? "Generating…" : "Generate moderator accounts for imported clubs"}</Button>
+          {loginRows && <div className="max-h-52 divide-y overflow-y-auto rounded-md border" data-testid="club-import-login-result">
+            {loginRows.map((r) => <p key={r.club_id || r.club} className="px-3 py-1.5"><b>{r.club}</b> <span className="text-muted-foreground">{r.email || "no email"} – {r.result}</span></p>)}
+          </div>}
+        </div>
+      )}
     </div>
   );
 }
@@ -122,7 +141,7 @@ export default function AdminClubs() {
   return (
     <div>
       <PageHeader title="Clubs & states" sub="Club master, membership verification and state mapping.">
-        {admin && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setImporting(true)} data-testid="club-import-open"><FileSpreadsheet className="mr-1 h-4 w-4" />Import NEAR clubs (Excel)</Button>
+        {admin && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setImporting(true)} data-testid="club-import-open"><FileSpreadsheet className="mr-1 h-4 w-4" />Import clubs (Excel)</Button>
           <Button onClick={() => setEdit({ club_type: "NEAR", status: "active" })} data-testid="club-add"><Plus className="mr-1 h-4 w-4" />Add club</Button></div>}
       </PageHeader>
       <Tabs defaultValue="clubs">
@@ -160,7 +179,10 @@ export default function AdminClubs() {
       </Dialog>
       <Dialog open={importing} onOpenChange={setImporting}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          <DialogHeader><DialogTitle>Import NEAR clubs from Excel</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Import clubs from Excel</DialogTitle>
+            <DialogDescription>Bulk-add clubs from a sheet with Club Name, President/Moderator Name, Email ID and Phone Number, then generate moderator accounts.</DialogDescription>
+          </DialogHeader>
           {importing && <ImportClubs onDone={load} />}
         </DialogContent>
       </Dialog>

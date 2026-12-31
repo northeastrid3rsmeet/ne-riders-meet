@@ -1,0 +1,271 @@
+/* Ridge Road Editorial — shared styling for every page outside the home page.
+   Built on the same cream / chocolate / crimson / terracotta palette. */
+
+:root {
+  --ed-paper: #f7f0e5;
+  --ed-paper-deep: #f0e6d6;
+  --ed-card: #fffbf4;
+  --ed-ink: #3f0c0f;
+  --ed-muted: #6e2a25;
+  --ed-heading: #8c0f15;
+  --ed-accent: #b3161d;
+  --ed-line: rgba(90, 13, 16, 0.16);
+  --ed-line-strong: rgba(90, 13, 16, 0.32);
+  --ed-serif: "Instrument Serif", "Cinzel", Georgia, serif;
+  --ed-display: "Cinzel", "Instrument Serif", Georgia, serif;
+  --ed-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Paper page with a faint ridge-rule texture */
+body {
+  background-color: var(--ed-paper);
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(179, 22, 29, 0.05), transparent 38%),
+    radial-gradient(circle at 88% 0%, rgba(224, 165, 38, 0.07), transparent 34%);
+  background-attachment: fixed;
+}
+
+main {
+  color: var(--ed-ink);
+}
+
+/* Editorial page headers */
+.ed-pagehead {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+@media (min-width: 640px) {
+  .ed-pagehead {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+}
+
+.ed-pagehead__eyebrow {
+  font-family: var(--ed-sans);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ed-accent);
+  margin-bottom: 0.3rem;
+}
+
+.ed-pagehead__title {
+  font-family: var(--ed-serif);
+  font-size: clamp(2.1rem, 6vw, 3.1rem);
+  font-weight: 400;
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  color: var(--ed-heading);
+}
+
+.ed-pagehead__rule {
+  display: block;
+  width: 2.75rem;
+  height: 3px;
+  margin-top: 0.65rem;
+  background: var(--ed-accent);
+}
+
+.ed-pagehead__sub {
+  margin-top: 0.6rem;
+  max-width: 42rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--ed-muted);
+}
+
+/* Paper cards and panels */
+main .bg-card,
+[role="dialog"] {
+  box-shadow: 0 1px 0 rgba(90, 13, 16, 0.04), 0 22px 45px -36px rgba(90, 13, 16, 0.5);
+}
+
+main .bg-card,
+main form.bg-card,
+main .rounded-xl.border.bg-card {
+  border-color: var(--ed-line);
+  border-radius: 18px;
+}
+
+/* Native selects match the custom inputs */
+main select:not([multiple]),
+.site-paper select:not([multiple]) {
+  border-radius: 10px;
+  border-color: var(--ed-line-strong);
+  background-color: var(--ed-card);
+  color: var(--ed-ink);
+}
+
+main select:not([multiple]):focus-visible {
+  outline: 2px solid var(--ed-accent);
+  outline-offset: 1px;
+}
+
+/* Small labels above fields */
+main label,
+main .text-xs.font-medium {
+  letter-spacing: 0.02em;
+}
+
+/* Tables in admin and listings follow the paper palette */
+main table thead {
+  font-family: var(--ed-sans);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ed-muted);
+}
+
+/* Admin / moderator menu bar, sidebar and drawer */
+.admin-bar {
+  background: var(--ed-paper);
+  border-color: var(--ed-line);
+  box-shadow: 0 1px 0 var(--ed-paper), 0 2px 0 rgba(90, 13, 16, 0.08);
+}
+
+.admin-bar__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: none;
+  height: 2.25rem;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--ed-line-strong);
+  background: var(--ed-card);
+  font-family: var(--ed-sans);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ed-heading);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.admin-bar__trigger:hover {
+  background: var(--ed-paper-deep);
+  border-color: var(--ed-accent);
+}
+
+.admin-bar__trigger:focus-visible {
+  outline: 2px solid var(--ed-accent);
+  outline-offset: 2px;
+}
+
+.admin-side {
+  background: var(--ed-card);
+  border-color: var(--ed-line);
+  box-shadow: 0 1px 0 rgba(90, 13, 16, 0.04), 0 22px 45px -36px rgba(90, 13, 16, 0.5);
+}
+
+.admin-nav__group {
+  margin-bottom: 0.2rem;
+  padding: 0 0.65rem;
+  font-family: var(--ed-sans);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ed-accent);
+}
+
+.admin-side .admin-nav__group {
+  margin-top: 0.85rem;
+}
+
+.admin-nav__link {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  font-family: var(--ed-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ed-ink);
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.admin-nav__link svg {
+  flex: none;
+  color: var(--ed-accent);
+}
+
+.admin-nav__link:hover {
+  background: rgba(179, 22, 29, 0.08);
+  color: var(--ed-heading);
+}
+
+.admin-nav__link.is-active {
+  background: #f3e4d3;
+  color: var(--ed-heading);
+  font-weight: 800;
+  box-shadow: inset 3px 0 0 0 var(--ed-accent);
+}
+
+.admin-nav__link:focus-visible {
+  outline: 2px solid var(--ed-accent);
+  outline-offset: 2px;
+}
+
+.admin-drawer .admin-nav__group {
+  margin-top: 0.9rem;
+  padding: 0 0.3rem;
+}
+
+.admin-drawer .admin-nav {
+  gap: 0;
+}
+
+.admin-drawer .admin-nav__link {
+  gap: 0.7rem;
+  padding: 0.46rem 0.3rem;
+  border-radius: 0;
+  border-bottom: 1px solid var(--ed-line);
+  font-family: var(--ed-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.005em;
+  color: var(--ed-ink);
+}
+
+.admin-drawer .admin-nav__link svg {
+  height: 1.05rem;
+  width: 1.05rem;
+  stroke-width: 2.3;
+}
+
+.admin-drawer .admin-nav__link.is-active {
+  background: rgba(179, 22, 29, 0.08);
+  box-shadow: inset 2px 0 0 0 var(--ed-accent);
+  padding-left: 0.55rem;
+}
+
+.admin-nav__empty {
+  margin-top: 1rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px dashed var(--ed-line-strong);
+  border-radius: 14px;
+  background: var(--ed-paper);
+  text-align: center;
+}
+
+/* Dialogs / popovers */
+[role="dialog"] {
+  background-color: var(--ed-card);
+  border: 1px solid var(--ed-line);
+  border-radius: 18px;
+  color: var(--ed-ink);
+}
+
+[role="menu"],
+[role="listbox"] {
+  background-color: var(--ed-card);
+  border: 1px solid var(--ed-line);
+  color: var(--ed-ink);
+}

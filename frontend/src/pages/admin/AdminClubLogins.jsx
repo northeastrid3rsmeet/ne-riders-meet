@@ -56,16 +56,16 @@ function BulkLogins({ reload }) {
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState(null);
   const run = async () => {
-    if (!window.confirm("Create email-code logins for every active NEAR club that has a club email, and send each a welcome email?")) return;
+    if (!window.confirm("Create moderator logins for every active club that has an email, assign each login to its club, and send a welcome email?")) return;
     setBusy(true);
-    try { const r = (await api.post("/admin/club-logins/bulk", {})).data; setRows(r.rows); toast.success(`${r.created} new club logins created`); reload(); }
+    try { const r = (await api.post("/admin/club-logins/bulk", {})).data; setRows(r.rows); toast.success(`${r.created} new moderator accounts generated`); reload(); }
     catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <div className="mt-4 rounded-lg border bg-card p-4 text-sm" data-testid="bulk-logins">
-      <p className="font-semibold">Bulk logins for all NEAR clubs</p>
-      <p className="text-xs text-muted-foreground">Uses each NEAR club's email and president name (set them in Clubs & states, or import them from Excel). Non-NEAR clubs are skipped. Each new admin gets a welcome email from the NERM Gmail.</p>
-      <Button className="mt-3" onClick={run} disabled={busy} data-testid="bulk-logins-run">{busy ? "Creating…" : "Create logins for all NEAR clubs"}</Button>
+      <p className="font-semibold">Bulk moderator accounts for all clubs</p>
+      <p className="text-xs text-muted-foreground">Uses each club's moderator / president email and name (set them in Clubs &amp; states, or import them from Excel), creates an email-code moderator account for each club and sends a welcome email.</p>
+      <Button className="mt-3" onClick={run} disabled={busy} data-testid="bulk-logins-run">{busy ? "Generating…" : "Generate moderator accounts for all clubs"}</Button>
       {rows && <div className="mt-3 max-h-60 divide-y overflow-y-auto rounded-md border" data-testid="bulk-logins-result">{rows.map((r) => <p key={r.club} className="px-3 py-1.5"><b>{r.club}</b> <span className="text-muted-foreground">{r.email || "no email"} – {r.result}</span></p>)}</div>}
     </div>
   );
@@ -94,11 +94,11 @@ export default function AdminClubLogins() {
   const [clubs, setClubs] = useState([]);
   const [logins, setLogins] = useState([]);
   const load = useCallback(() => api.get("/admin/club-logins").then((r) => setLogins(r.data)).catch(() => {}), []);
-  useEffect(() => { api.get("/clubs").then((r) => setClubs(r.data.filter((c) => /^near$/i.test(c.club_type || "")))); load(); }, [load]);
+  useEffect(() => { api.get("/clubs").then((r) => setClubs(r.data)); load(); }, [load]);
   const name = (id) => clubs.find((c) => c.id === id)?.name || id;
   return (
     <div>
-      <PageHeader title="NEAR club logins" sub="Create logins for NEAR affiliated club admins. They sign in with a code sent to their email, register members in bulk and approve join requests." />
+      <PageHeader title="Club moderator accounts" sub="Create moderator logins for clubs. They sign in with a code sent to their email, register members in bulk and approve, reject or ban join requests." />
       <CreateLogin clubs={clubs} reload={load} />
       <BulkLogins reload={load} />
       <div className="mt-4 space-y-2" data-testid="club-login-list">

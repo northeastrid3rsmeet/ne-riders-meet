@@ -32,8 +32,31 @@ POLL_INTERVAL = 0.5
 HEARTBEAT_SECONDS = 15
 
 
+CHAT_DEFAULT_TITLE = "Chat with Hilik"
+CHAT_DEFAULT_IMAGE = "/hilik-chat.png"
+CHAT_DEFAULT_GREETING = "Hey! I'm Hilik from the NERM team. Ask us anything about registration, clubs, rides or payments."
+
+
 def chat_is_staff(user: dict) -> bool:
     return has_role(user, *CHAT_STAFF_ROLES)
+
+
+async def chat_settings() -> dict:
+    s = await db.settings.find_one({"id": "site"}, {"_id": 0, "live_chat_enabled": 1, "live_chat_title": 1,
+                                                     "live_chat_image": 1, "live_chat_greeting": 1}) or {}
+    return {
+        "enabled": s.get("live_chat_enabled") is not False,
+        "title": str(s.get("live_chat_title") or "").strip() or CHAT_DEFAULT_TITLE,
+        "image": str(s.get("live_chat_image") or "").strip() or CHAT_DEFAULT_IMAGE,
+        "greeting": str(s.get("live_chat_greeting") or "").strip() or CHAT_DEFAULT_GREETING,
+    }
+
+
+async def require_chat_enabled(user: dict) -> None:
+    if chat_is_staff(user):
+        return
+    if not (await chat_settings())["enabled"]:
+        raise HTTPException(403, "Live chat is currently turned off")
 
 
 def _envelope(event_type: str, data: dict, *, seq: int | None = None, event_id: str | None = None) -> dict:
@@ -388,6 +411,7 @@ hub = ChatHub()
 
 @router.get("/chat/me")
 async def chat_me(user: dict = Depends(current_user)):
+    await require_chat_enabled(user)
     staff = chat_is_staff(user)
     if staff:
         threads = await db.chat_threads.find({}, NO_ID).sort("updated_at", DESCENDING).limit(200).to_list(200)
@@ -403,6 +427,7 @@ async def chat_me(user: dict = Depends(current_user)):
 @router.get("/chat/threads/{thread_id}/messages")
 async def chat_messages(thread_id: str, after_seq: int | None = Query(default=None, ge=0),
                         limit: int = Query(default=100, ge=1, le=200), user: dict = Depends(current_user)):
+    await require_chat_enabled(user)
     thread = await _accessible_thread(thread_id, user)
     staff = chat_is_staff(user)
     query = {"thread_id": thread_id}
@@ -418,6 +443,7 @@ async def chat_messages(thread_id: str, after_seq: int | None = Query(default=No
 @router.get("/chat/events")
 async def chat_events(since: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200),
                       user: dict = Depends(current_user)):
+    await require_chat_enabled(user)
     staff = chat_is_staff(user)
     query: dict = {"seq": {"$gt": since}}
     if not staff:
@@ -436,6 +462,7 @@ async def chat_events(since: int = Query(default=0, ge=0), limit: int = Query(de
 
 @router.post("/chat/threads/{thread_id}/messages")
 async def send_chat_message(thread_id: str, body: ChatMessageIn, user: dict = Depends(current_user)):
+    await require_chat_enabled(user)
     thread = await _accessible_thread(thread_id, user)
     staff = chat_is_staff(user)
     await _enforce_rate(user["id"], "message", MESSAGE_RATE_LIMIT, MESSAGE_RATE_WINDOW)
@@ -492,6 +519,7 @@ async def send_chat_message(thread_id: str, body: ChatMessageIn, user: dict = De
 
 @router.post("/chat/threads/{thread_id}/read")
 async def mark_chat_read(thread_id: str, body: ChatReadIn | None = None, user: dict = Depends(current_user)):
+    await require_chat_enabled(user)
     thread = await _accessible_thread(thread_id, user)
     staff = chat_is_staff(user)
     await _enforce_rate(user["id"], "read", 120, 60)
@@ -507,6 +535,7 @@ async def mark_chat_read(thread_id: str, body: ChatReadIn | None = None, user: d
 
 @router.get("/chat/stream")
 async def chat_stream(request: Request, since: int = Query(default=0, ge=0), user: dict = Depends(current_user)):
+    await require_chat_enabled(user)
     conn = ChatConnection(user, since)
     if not await hub.register(conn):
         async def limited():

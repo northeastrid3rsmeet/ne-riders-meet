@@ -21,6 +21,7 @@ from routes_gallery import router as gallery_router, seed_gallery
 from routes_nerm2 import router as nerm2_router
 from routes_pay import router as pay_router
 from routes_downloads import router as downloads_router
+from routes_github import router as github_router
 from routes_store import router as store_router
 from notify_mail import resume_queued
 from storage import APP_NAME, get_object, migrate_blobs_to_disk
@@ -114,6 +115,18 @@ HERO_DEFAULT = {
     "event_cta_member": "Register now",
     "event_cta_guest": "Create profile & register",
     "register_buttons_open": True,
+}
+SHOWROOM_DEFAULT = {
+    "showroom_meet_image": "",
+    "showroom_ride_image": "",
+    "showroom_pack_image": "",
+    "showroom_pass_image": "",
+}
+LIVE_CHAT_DEFAULT = {
+    "live_chat_enabled": True,
+    "live_chat_title": "Chat with Hilik",
+    "live_chat_image": "",
+    "live_chat_greeting": "",
 }
 FEE_DEFAULT = {
     "register_fee_show": True,
@@ -209,9 +222,9 @@ async def seed() -> None:
             "identity_badge": IDENTITY_DEFAULT["identity_badge"],
             "identity_title": IDENTITY_DEFAULT["identity_title"],
             "identity_text": IDENTITY_DEFAULT["identity_text"],
-            "identity_brands": IDENTITY_DEFAULT["identity_brands"], **HERO_DEFAULT, **FEE_DEFAULT})
+            "identity_brands": IDENTITY_DEFAULT["identity_brands"], **HERO_DEFAULT, **SHOWROOM_DEFAULT, **FEE_DEFAULT, **LIVE_CHAT_DEFAULT})
     existing = await db.settings.find_one({"id": "site"}, {"_id": 0}) or {}
-    missing_defaults = {k: v for k, v in {**IDENTITY_DEFAULT, **HERO_DEFAULT, **FEE_DEFAULT}.items() if k not in existing}
+    missing_defaults = {k: v for k, v in {**IDENTITY_DEFAULT, **HERO_DEFAULT, **SHOWROOM_DEFAULT, **FEE_DEFAULT, **LIVE_CHAT_DEFAULT}.items() if k not in existing}
     if existing and missing_defaults:
         await db.settings.update_one({"id": "site"}, {"$set": missing_defaults})
     if not await db.states.count_documents({}):
@@ -281,6 +294,7 @@ app.include_router(chat_router)
 app.include_router(gallery_router)
 app.include_router(store_router)
 app.include_router(downloads_router)
+app.include_router(github_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -396,9 +410,5 @@ async def serve_frontend(full_path: str):
                 return FileResponse(index)
             html = index.read_text(encoding="utf-8")
             html = html.replace("<title>NERM Online | North East Riders Meet</title>", f"<title>{title}</title>", 1)
-            heading = title.split(" | ")[0]
-            fallback = (f'<main style="padding:24px;font-family:sans-serif"><h1>{heading}</h1>'
-                        f'<p>Loading North East Riders Meet…</p><a href="/">Home</a></main>')
-            html = html.replace('<div id="root"></div>', f'<div id="root">{fallback}</div>', 1)
             return HTMLResponse(html)
     raise HTTPException(404, "Not Found")

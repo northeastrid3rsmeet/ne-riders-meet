@@ -30,19 +30,21 @@ export const Spinner = ({ label = "Loading…" }) => (
 );
 
 export const Empty = ({ title, text, action }) => (
-  <div className="rounded-lg border border-dashed bg-card px-6 py-12 text-center" data-testid="empty-state">
-    <div className="tribal-zigzag mx-auto mb-4 w-16 rounded" />
-    <p className="font-semibold">{title}</p>
-    {text && <p className="mt-1 text-sm text-muted-foreground">{text}</p>}
+  <div className="rounded-[18px] border border-dashed border-[rgba(90,13,16,0.28)] bg-card px-6 py-12 text-center" data-testid="empty-state">
+    <div className="mx-auto mb-4 h-[3px] w-12 bg-[#b3161d]" />
+    <p className="font-serif-editorial text-2xl text-[#8c0f15]">{title}</p>
+    {text && <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{text}</p>}
     {action && <div className="mt-4">{action}</div>}
   </div>
 );
 
 export const PageHeader = ({ title, sub, children }) => (
-  <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+  <div className="ed-pagehead mb-7" data-testid="page-header">
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl" data-testid="page-title">{title}</h1>
-      {sub && <p className="mt-1 text-sm text-muted-foreground">{sub}</p>}
+      <p className="ed-pagehead__eyebrow">North East Riders Meet</p>
+      <h1 className="ed-pagehead__title" data-testid="page-title">{title}</h1>
+      <span className="ed-pagehead__rule" />
+      {sub && <p className="ed-pagehead__sub">{sub}</p>}
     </div>
     {children && <div className="flex flex-wrap gap-2">{children}</div>}
   </div>

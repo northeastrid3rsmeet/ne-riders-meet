@@ -7,6 +7,7 @@ const AuthCtx = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [siteLoaded, setSiteLoaded] = useState(false);
   const [site, setSite] = useState({ settings: {}, event: null });
 
   const refresh = useCallback(async () => {
@@ -23,7 +24,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const loadSite = useCallback(async () => {
-    try { setSite((await api.get("/public/site")).data); } catch { /* landing shows defaults */ }
+    try { setSite((await api.get("/public/site")).data); } catch { /* landing shows defaults */ } finally { setSiteLoaded(true); }
   }, []);
 
   useEffect(() => { refresh(); loadSite(); }, [refresh, loadSite]);
@@ -58,7 +59,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthCtx.Provider value={{ user, loading, refresh, signIn, signOut, site, loadSite }}>
+    <AuthCtx.Provider value={{ user, loading, refresh, signIn, signOut, site, loadSite, siteLoaded }}>
       {children}
     </AuthCtx.Provider>
   );

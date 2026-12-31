@@ -12,7 +12,7 @@ const lines = (v) => String(v || "").split("\n").map((l) => l.trim()).filter(Boo
 const cells = (v) => lines(v).map((l) => l.split("|").map((c) => c.trim()));
 
 const CAT_STYLES = [
-  { tone: "border-[var(--mustard)]/60 bg-[linear-gradient(180deg,#fff8e8,#ffffff)]", badge: "bg-[var(--mustard)] text-[#2b1a0e]" },
+  { tone: "border-[var(--mustard)]/60 bg-[linear-gradient(180deg,#fff8e8,#ffffff)]", badge: "bg-[var(--mustard)] text-[#5a0d10]" },
   { tone: "border-[var(--terracotta)]/35 bg-card", badge: "bg-[var(--terracotta)] text-white" },
   { tone: "border-border bg-card", badge: "bg-[var(--chocolate)] text-white" },
 ];
@@ -64,9 +64,9 @@ export default function Sponsors() {
 
   return (
     <div data-testid="sponsors-page">
-      <section className="relative overflow-hidden bg-[#2b1a0e] text-white">
+      <section className="relative overflow-hidden bg-[#5a0d10] text-white">
         <img src="/sponsors/hero.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-35" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#1a0f08]/95 via-[#2b1a0e]/85 to-[#2b1a0e]/60" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#1a0f08]/95 via-[#5a0d10]/85 to-[#5a0d10]/60" />
         <div className={`${CONTAINER} relative py-16 text-center lg:py-24`}>
           <p className="text-[11px] font-bold uppercase tracking-[0.3em] text-[var(--mustard)]">{s.sponsor_hero_eyebrow}</p>
           <h1 className="font-display mx-auto mt-4 max-w-4xl text-4xl font-bold leading-tight sm:text-5xl lg:text-6xl">
@@ -78,7 +78,7 @@ export default function Sponsors() {
             {s.sponsor_hero_subtitle}
           </p>
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            <a href="#enquiry" className="inline-flex items-center gap-2 rounded-md bg-[var(--terracotta)] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-black/30 transition hover:bg-[#9d4526]">
+            <a href="#enquiry" className="inline-flex items-center gap-2 rounded-md bg-[var(--terracotta)] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-black/30 transition hover:bg-[#8c0f15]">
               {s.sponsor_cta_primary} <ArrowRight className="h-4 w-4" />
             </a>
             <a href="#categories" className="inline-flex items-center gap-2 rounded-md border border-white/30 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10">
@@ -140,7 +140,7 @@ export default function Sponsors() {
         </div>
       </section>
 
-      <section id="categories" className="border-y bg-[#2b1a0e] py-14 text-white lg:py-20">
+      <section id="categories" className="border-y bg-[#5a0d10] py-14 text-white lg:py-20">
         <div className={CONTAINER}>
           <SectionTitle eyebrow={s.sponsor_cat_eyebrow} title={s.sponsor_cat_title} center dark />
           <div className="mt-10 grid gap-5 lg:grid-cols-3">
@@ -263,7 +263,7 @@ export default function Sponsors() {
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Note: This form is for sponsorship and partnership enquiries only. For registrations or rider support, please use the Help section. Your information will only be used to contact you about sponsorship opportunities.
               </p>
-              <button type="submit" disabled={sending} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[var(--terracotta)] px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#9d4526] disabled:opacity-60 sm:w-auto" data-testid="sponsor-submit">
+              <button type="submit" disabled={sending} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[var(--terracotta)] px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#8c0f15] disabled:opacity-60 sm:w-auto" data-testid="sponsor-submit">
                 {sending ? "Sending…" : "Submit Enquiry"} <Send className="h-4 w-4" />
               </button>
             </form>

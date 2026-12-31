@@ -44,7 +44,7 @@ export default function Gallery() {
 
   return (
     <div data-testid="gallery-page">
-      <section className="relative overflow-hidden bg-[#2b1a0e] py-16 text-[#f8eddc] lg:py-24">
+      <section className="relative overflow-hidden bg-[#5a0d10] py-16 text-[#f8eddc] lg:py-24">
         <div className={`${CONTAINER} relative`}>
           <span className="inline-flex items-center gap-2 rounded-full border border-[var(--mustard)]/35 bg-[var(--mustard)]/10 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.28em] text-[var(--mustard)]">
             <Images className="h-3.5 w-3.5" /> NERM Gallery

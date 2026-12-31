@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
-from core import audit, current_user, db, has_role, new_id, now_iso, require
+from core import audit, current_user, db, has_role, new_id, notify_approvers, notify_user, now_iso, require
 from routes_pay import (P, cfg, load_cfg, methods, rzp, rzp_auth, sbi_configured, sbi_decrypt,
                         sbi_double_verify, sbi_encrypt, sbi_fields)
 
@@ -136,6 +136,8 @@ async def create_store_order(body: OrderIn, user=Depends(current_user)):
              "created_at": now_iso(), "updated_at": now_iso()}
     await db.store_orders.insert_one(order.copy())
     await audit(user, "store.order.created", "store_order", order["id"], after={"ref": order["ref"], "amount": amount})
+    await notify_approvers(f"New store order {order['ref']} by {user['name']} (₹{amount}) — awaiting payment",
+                           kind="store", link="/admin/store", exclude_uid=user["id"])
     return _clean_order(order)
 
 
@@ -203,6 +205,8 @@ async def submit_store_payment(order_id: str, body: PaymentIn, user=Depends(curr
     if not res.modified_count:
         raise HTTPException(400, "This order is not waiting for payment")
     await audit(user, "store.payment.submitted", "store_order", order_id, after={"utr": utr})
+    await notify_approvers(f"Store payment proof submitted for {o['ref']} by {user['name']} (UTR {utr}) — awaiting your confirmation",
+                           kind="payment", link="/admin/store", exclude_uid=user["id"])
     return _clean_order(await db.store_orders.find_one({"id": order_id}, P))
 
 
@@ -434,12 +438,16 @@ async def admin_order_decision(order_id: str, body: OrderDecisionIn, user=Depend
             upd = await db.store_products.update_one({"id": it["product_id"], "stock": {"$gte": it["qty"]}}, {"$inc": {"stock": -it["qty"]}})
             if not upd.modified_count:
                 await db.store_products.update_one({"id": it["product_id"]}, {"$set": {"stock": 0}})
+        await notify_user(o.get("user_id"), f"Payment for store order {o.get('ref') or order_id} was approved by {user['name']}. Your order is confirmed.",
+                          kind="store", link="/store")
         await audit(user, "store.order.confirmed", "store_order", order_id, reason=body.reason or "Payment verified")
     else:
         if len(body.reason.strip()) < 3:
             raise HTTPException(400, "Give a short reason for rejecting the payment proof")
         await db.store_orders.update_one({"id": order_id, "status": "payment_review"},
                                          {"$set": {"status": "payment_pending", "last_rejection": body.reason.strip(), "updated_at": now_iso()}})
+        await notify_user(o.get("user_id"), f"Payment proof for store order {o.get('ref') or order_id} was rejected by {user['name']}: {body.reason.strip()}. Please upload a new proof.",
+                          kind="store", link="/store")
         await audit(user, "store.order.payment_rejected", "store_order", order_id, reason=body.reason.strip())
     return _clean_order(await db.store_orders.find_one({"id": order_id}, P))
 

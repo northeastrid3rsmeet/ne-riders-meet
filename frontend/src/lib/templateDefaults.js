@@ -2,7 +2,7 @@ export const EMAIL_TPL_DEFAULTS = {
   email_tpl_brand: "NORTH EAST RIDERS MEET",
   email_tpl_tagline: "Ride. Connect. Belong.",
   email_tpl_badge: "NERM 2027 · Gangtok, Sikkim",
-  email_tpl_accent: "#b5532f",
+  email_tpl_accent: "#b3161d",
   email_tpl_subject: "Your NERM registration is confirmed",
   email_tpl_payment_subject: "Payment verified – your NERM pass is ready",
   email_tpl_greeting: "Hi {name},",

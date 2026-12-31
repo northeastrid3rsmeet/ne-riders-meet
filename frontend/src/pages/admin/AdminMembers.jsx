@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import BanControls from "@/components/BanControls";
 
 function MultiCheck({ items, value, onChange, testId }) {
   return (
@@ -89,6 +90,10 @@ function UserSheet({ id, onChanged }) {
     <div className="space-y-4 pb-10">
       <div className="flex items-center gap-3"><Avatar path={u.photo_path} name={u.name} className="h-14 w-14" />
         <div><p className="font-semibold">{u.name}</p><p className="text-sm text-muted-foreground">{u.rider_code} · {u.email}</p></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2.5 text-sm" data-testid="admin-ban-panel">
+        <span><b className="block">Registration ban</b><span className="text-xs text-muted-foreground">Block this rider from registering for selected edition year(s).</span></span>
+        <BanControls member={u} onDone={() => { load(); onChanged(); }} />
+      </div>
       <Tabs defaultValue="profile">
         <TabsList><TabsTrigger value="profile">Profile</TabsTrigger><TabsTrigger value="access" data-testid="user-tab-access">Roles & access</TabsTrigger><TabsTrigger value="regs">Registrations</TabsTrigger></TabsList>
         <TabsContent value="profile"><ProfileEditor profile={u} showConsent={false} adminMode onSave={async (b) => { await api.put(`/admin/users/${id}/profile`, b); load(); onChanged(); }} /></TabsContent>
@@ -131,6 +136,7 @@ export default function AdminMembers() {
               <span className="flex flex-wrap gap-1">
                 {(u.roles || []).map((r) => <span key={r} className="rounded-full bg-accent px-2 py-0.5 text-xs text-accent-foreground">{ROLE_LABELS[r]}</span>)}
                 {u.profile_missing.length > 0 && <span className="rounded-full bg-[#fffbeb] px-2 py-0.5 text-xs text-[#854d0e]">Profile incomplete</span>}
+                {(u.ban_years || []).length > 0 && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive">Banned: {u.ban_years.join(", ")}</span>}
                 {u.status === "disabled" && <span className="rounded-full bg-[#fef2f2] px-2 py-0.5 text-xs text-[#991b1b]">Disabled</span>}
                 {u.status === "deleted" && <span className="rounded-full bg-[#f1f5f9] px-2 py-0.5 text-xs text-[#475569]">Deleted{u.deleted_at ? ` · ${String(u.deleted_at).slice(0, 10)}` : ""}</span>}
               </span>

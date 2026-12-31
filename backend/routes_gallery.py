@@ -4,7 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import db, new_id, now_iso, require
+from core import db, new_id, notify_approvers, now_iso, require
 
 router = APIRouter(prefix="/api")
 P = {"_id": 0}
@@ -134,6 +134,8 @@ async def sponsor_enquiry(body: SponsorEnquiryIn):
            "email": email, "phone": phone, "interest": body.interest.strip(), "website": body.website.strip(),
            "message": body.message.strip(), "status": "new", "created_at": now_iso()}
     await db.sponsor_leads.insert_one(rec.copy())
+    await notify_approvers(f"New sponsor enquiry from {rec['company_name']} ({rec['interest']}) — awaiting response",
+                           kind="sponsor", link="/admin/content")
     return {"ok": True, "id": rec["id"]}
 
 

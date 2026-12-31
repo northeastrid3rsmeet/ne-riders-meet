@@ -1,12 +1,16 @@
+import asyncio
+import json
 import re
 import secrets
+import time
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
-from core import audit, current_user, db, has_role, new_id, next_seq, now, now_iso, require, rider_query
+from core import audit, current_user, db, has_role, new_id, next_seq, notify_approvers, now, now_iso, require, rider_query
 from logic import ACTIVE_REG, profile_missing
 
 router = APIRouter(prefix="/api")
@@ -54,6 +58,8 @@ async def join_club(cid: str, body: JoinIn, user=Depends(current_user)):
     await db.users.update_one({"id": user["id"]}, {"$set": {"club_id": cid, "club_status": "pending", "membership_ref": body.membership_ref,
                                                             "join_message": body.message, "join_requested_at": now_iso()}})
     await audit(user, "club.join_requested", "club", cid)
+    await notify_approvers(f"{user['name']} requested to join {c['name']} — awaiting approval",
+                           kind="club", link="/admin/members", club_id=cid, exclude_uid=user["id"])
     return {"ok": True}
 
 
@@ -79,13 +85,113 @@ async def online_members(user=Depends(current_user)):
 
 @router.get("/me/notifications")
 async def notifications(user=Depends(current_user)):
-    return await db.notifications.find({"user_id": user["id"]}, P).sort("created_at", -1).limit(30).to_list(30)
+    return await db.notifications.find({"user_id": user["id"]}, P).sort("created_at", -1).limit(100).to_list(100)
 
 
 @router.post("/me/notifications/read")
 async def notifications_read(user=Depends(current_user)):
     await db.notifications.update_many({"user_id": user["id"]}, {"$set": {"read": True}})
     return {"ok": True}
+
+
+@router.delete("/me/notifications")
+async def notifications_clear(user=Depends(current_user)):
+    res = await db.notifications.delete_many({"user_id": user["id"]})
+    return {"ok": True, "deleted": res.deleted_count}
+
+
+@router.delete("/me/notifications/{nid}")
+async def notification_dismiss(nid: str, user=Depends(current_user)):
+    res = await db.notifications.delete_one({"id": nid, "user_id": user["id"]})
+    if not res.deleted_count:
+        raise HTTPException(404, "Notification not found")
+    return {"ok": True}
+
+
+NOTIF_PROTOCOL_VERSION = 1
+NOTIF_POLL_SECONDS = 0.5
+NOTIF_HEARTBEAT_SECONDS = 15.0
+NOTIF_POLL_BATCH = 50
+NOTIF_REPLAY_LIMIT = 100
+MAX_NOTIF_STREAM_TOTAL = 500
+MAX_NOTIF_STREAM_PER_USER = 10
+_notif_stream_total = 0
+_notif_stream_users: dict[str, int] = {}
+
+
+def _notif_envelope(kind: str, data: dict, *, event_id: str | None = None, ts: str | None = None) -> dict:
+    return {"v": NOTIF_PROTOCOL_VERSION, "type": kind, "id": event_id or new_id(), "ts": ts or now_iso(), "data": data}
+
+
+def _notif_sse(event: dict) -> str:
+    lines = [f"event: {event['type']}", f"id: {event['id']}", f"data: {json.dumps(event, default=str, separators=(',', ':'))}"]
+    return "\n".join(lines) + "\n\n"
+
+
+def _notif_after(cursor_at: str, cursor_id: str) -> dict:
+    return {"$or": [{"created_at": {"$gt": cursor_at}}, {"created_at": cursor_at, "id": {"$gt": cursor_id}}]}
+
+
+@router.get("/me/notifications/stream")
+async def notifications_stream(request: Request, since: str = Query(default="", max_length=64),
+                               after_id: str = Query(default="", max_length=64), user: dict = Depends(current_user)):
+    global _notif_stream_total
+    if _notif_stream_total >= MAX_NOTIF_STREAM_TOTAL or _notif_stream_users.get(user["id"], 0) >= MAX_NOTIF_STREAM_PER_USER:
+        async def limited():
+            event = _notif_envelope("error", {"code": "connection_limit", "message": "Too many notification connections. Close another tab and retry."})
+            yield _notif_sse(event)
+        return StreamingResponse(limited(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def events():
+        global _notif_stream_total
+        _notif_stream_total += 1
+        _notif_stream_users[user["id"]] = _notif_stream_users.get(user["id"], 0) + 1
+        try:
+            if since:
+                cursor_at, cursor_id = since, after_id
+                replayed = 0
+                while True:
+                    batch = await db.notifications.find({"user_id": user["id"], **_notif_after(cursor_at, cursor_id)}, P) \
+                        .sort([("created_at", 1), ("id", 1)]).limit(NOTIF_REPLAY_LIMIT).to_list(NOTIF_REPLAY_LIMIT)
+                    for n in batch:
+                        cursor_at, cursor_id = n["created_at"], n["id"]
+                        replayed += 1
+                        yield _notif_sse(_notif_envelope("notification", n, event_id=n["id"], ts=n["created_at"]))
+                    if len(batch) < NOTIF_REPLAY_LIMIT:
+                        break
+                yield _notif_sse(_notif_envelope("ready", {"cursor": cursor_at, "cursor_id": cursor_id, "replayed": replayed}))
+            else:
+                latest = await db.notifications.find({"user_id": user["id"]}, P).sort([("created_at", -1), ("id", -1)]).limit(1).to_list(1)
+                cursor_at = latest[0]["created_at"] if latest else now_iso()
+                cursor_id = latest[0]["id"] if latest else ""
+                yield _notif_sse(_notif_envelope("ready", {"cursor": cursor_at, "cursor_id": cursor_id, "replayed": 0}))
+            last_beat = time.monotonic()
+            while True:
+                if await request.is_disconnected():
+                    break
+                batch = await db.notifications.find({"user_id": user["id"], **_notif_after(cursor_at, cursor_id)}, P) \
+                    .sort([("created_at", 1), ("id", 1)]).limit(NOTIF_POLL_BATCH).to_list(NOTIF_POLL_BATCH)
+                for n in batch:
+                    cursor_at, cursor_id = n["created_at"], n["id"]
+                    yield _notif_sse(_notif_envelope("notification", n, event_id=n["id"], ts=n["created_at"]))
+                if batch:
+                    last_beat = time.monotonic()
+                    if len(batch) == NOTIF_POLL_BATCH:
+                        continue
+                elif time.monotonic() - last_beat >= NOTIF_HEARTBEAT_SECONDS:
+                    last_beat = time.monotonic()
+                    yield ": heartbeat\n\n"
+                await asyncio.sleep(NOTIF_POLL_SECONDS)
+        finally:
+            _notif_stream_total -= 1
+            left = _notif_stream_users.get(user["id"], 0) - 1
+            if left > 0:
+                _notif_stream_users[user["id"]] = left
+            else:
+                _notif_stream_users.pop(user["id"], None)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # ---------- support contacts ----------
@@ -157,6 +263,11 @@ async def create_ticket(body: TicketIn, user=Depends(current_user)):
          "status": "open", "created_at": now_iso(), "updated_at": now_iso(),
          "messages": [{"by": user["name"], "staff": False, "text": body.message, "at": now_iso()}]} | body.model_dump(exclude={"message"})
     await db.tickets.insert_one(t.copy())
+    club_scope = t.get("club_id") if t.get("route_to") == "club" else None
+    state_scope = t.get("state_id") if t.get("route_to") == "zone" else None
+    await notify_approvers(f"New support ticket {t['ref']} from {user['name']}: {t['subject']} — awaiting reply",
+                           kind="support", link="/admin/support", club_id=club_scope, state_id=state_scope,
+                           exclude_uid=user["id"])
     return t
 
 
@@ -171,6 +282,13 @@ async def rider_reply(tid: str, body: ReplyIn, user=Depends(current_user)):
         "by": user["name"], "staff": False, "text": body.message, "at": now_iso()}}, "$set": {"status": "open", "updated_at": now_iso()}})
     if not res.matched_count:
         raise HTTPException(404, "Ticket not found")
+    t = await db.tickets.find_one({"id": tid}, P)
+    if t:
+        club_scope = t.get("club_id") if t.get("route_to") == "club" else None
+        state_scope = t.get("state_id") if t.get("route_to") == "zone" else None
+        await notify_approvers(f"{user['name']} replied on support ticket {t['ref']} — awaiting reply",
+                               kind="support", link="/admin/support", club_id=club_scope, state_id=state_scope,
+                               exclude_uid=user["id"])
     return {"ok": True}
 
 
@@ -232,6 +350,8 @@ async def request_transfer(reg_id: str, body: TransferIn, user=Depends(current_u
     except DuplicateKeyError:
         raise HTTPException(400, "A transfer request is already pending")
     await audit(user, "transfer.requested", "registration", reg_id, after={"to": t["rider_code"]})
+    await notify_approvers(f"Slot transfer requested: {user['name']} ({r['code']}) → {t['name']} ({t['rider_code']}) — awaiting your confirmation",
+                           kind="transfer", link="/admin/transfers", exclude_uid=user["id"])
     return tr
 
 

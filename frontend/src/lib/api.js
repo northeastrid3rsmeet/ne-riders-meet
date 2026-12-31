@@ -75,6 +75,9 @@ export const ROLE_LABELS = {
   live_chat_support: "Live Chat Support",
 };
 
+export const STAFF_ROLES = ["super_admin", "registration_admin", "finance_admin", "state_spoc", "club_moderator", "coordinator", "gate_scanner", "auditor"];
+export const isStaff = (user) => !!user?.roles?.some((r) => STAFF_ROLES.includes(r));
+
 export const hasRole = (user, ...roles) =>
   !!user && (user.roles?.includes("super_admin") || roles.some((r) => user.roles?.includes(r)));
 

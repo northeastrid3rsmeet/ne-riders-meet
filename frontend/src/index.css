@@ -4,38 +4,39 @@
 
 @layer base {
     :root {
-        --background: 36 33% 97%;
-        --foreground: 20 9% 13%;
-        --card: 0 0% 100%;
-        --card-foreground: 20 9% 13%;
-        --popover: 0 0% 100%;
-        --popover-foreground: 20 9% 13%;
-        --primary: 20 77% 42%;
-        --primary-foreground: 0 0% 100%;
-        --secondary: 38 28% 93%;
-        --secondary-foreground: 25 52% 15%;
-        --muted: 38 28% 93%;
-        --muted-foreground: 25 8% 39%;
-        --accent: 25 90% 96%;
-        --accent-foreground: 18 87% 26%;
-        --destructive: 0 72% 42%;
+        --background: 37 43% 93%;
+        --foreground: 0 55% 14%;
+        --card: 37 60% 97%;
+        --card-foreground: 0 55% 14%;
+        --popover: 37 60% 97%;
+        --popover-foreground: 0 55% 14%;
+        --primary: 358 78% 39%;
+        --primary-foreground: 37 60% 98%;
+        --secondary: 34 40% 89%;
+        --secondary-foreground: 0 55% 16%;
+        --muted: 34 40% 89%;
+        --muted-foreground: 4 36% 30%;
+        --accent: 358 60% 93%;
+        --accent-foreground: 358 70% 30%;
+        --destructive: 0 63% 36%;
         --destructive-foreground: 0 0% 100%;
-        --border: 35 20% 87%;
-        --input: 35 20% 84%;
-        --ring: 20 77% 44%;
-        --chart-1: 20 77% 44%;
-        --chart-2: 32 95% 44%;
+        --border: 30 27% 82%;
+        --input: 30 27% 76%;
+        --ring: 358 78% 45%;
+        --chart-1: 358 78% 39%;
+        --chart-2: 32 76% 43%;
         --chart-3: 129 30% 33%;
         --chart-4: 25 52% 15%;
-        --chart-5: 45 80% 50%;
-        --radius: 0.5rem;
-        --terracotta: #b5532f;
+        --chart-5: 42 77% 52%;
+        --radius: 1rem;
+        --terracotta: #b3161d;
         --ochre: #d97706;
         --mustard: #e0a526;
-        --chocolate: #3a2312;
+        --chocolate: #5a0d10;
         --charcoal: #2b2725;
         --olive: #6b7a3a;
         --forest: #3b6e44;
+        --ridge-heading: #8c0f15;
     }
 }
 
@@ -46,8 +47,15 @@
         font-family: "Plus Jakarta Sans", system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
     }
+    h1, h2, h3 {
+        font-family: "Instrument Serif", "Cinzel", Georgia, serif;
+        font-weight: 400;
+        letter-spacing: -0.005em;
+    }
     .font-display { font-family: "Cinzel", serif; letter-spacing: 0.02em; }
+    .font-serif-editorial { font-family: "Instrument Serif", "Cinzel", Georgia, serif; font-weight: 400; letter-spacing: -0.005em; }
     .tnum { font-variant-numeric: tabular-nums; }
+    ::selection { background: rgba(179, 22, 29, 0.22); }
 }
 
 /* Tribal geometric band: diamonds + chevrons in terracotta / ochre / forest / chocolate */
@@ -64,7 +72,7 @@
 }
 .tribal-thin {
     height: 6px;
-    background: repeating-linear-gradient(90deg, var(--terracotta) 0 12px, var(--mustard) 12px 18px, var(--forest) 18px 30px, var(--chocolate) 30px 36px);
+    background: repeating-linear-gradient(90deg, var(--terracotta) 0 12px, var(--mustard) 12px 18px, var(--chocolate) 18px 30px, var(--terracotta) 30px 36px);
 }
 .tribal-zigzag {
     height: 10px;
@@ -77,15 +85,15 @@
     background-color: var(--chocolate);
     background-image:
         radial-gradient(circle at 50% 50%, rgba(224,165,38,.18) 2px, transparent 2.5px),
-        linear-gradient(45deg, rgba(181,83,47,.25) 25%, transparent 25%, transparent 75%, rgba(181,83,47,.25) 75%),
-        linear-gradient(45deg, rgba(181,83,47,.25) 25%, transparent 25%, transparent 75%, rgba(181,83,47,.25) 75%);
+        linear-gradient(45deg, rgba(179,22,29,.25) 25%, transparent 25%, transparent 75%, rgba(179,22,29,.25) 75%),
+        linear-gradient(45deg, rgba(179,22,29,.25) 25%, transparent 25%, transparent 75%, rgba(179,22,29,.25) 75%);
     background-size: 22px 22px, 44px 44px, 44px 44px;
     background-position: 0 0, 0 0, 22px 22px;
 }
 .tribal-frame { position: relative; }
 .tribal-frame::before {
     content: ""; position: absolute; inset: 0 0 auto 0; height: 6px; border-radius: 8px 8px 0 0;
-    background: repeating-linear-gradient(90deg, var(--terracotta) 0 10px, var(--mustard) 10px 14px, var(--forest) 14px 24px, var(--mustard) 24px 28px);
+    background: repeating-linear-gradient(90deg, var(--terracotta) 0 10px, var(--mustard) 10px 14px, var(--chocolate) 14px 24px, var(--mustard) 24px 28px);
 }
 
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
@@ -94,3 +102,45 @@
 .rise-1 { animation-delay: .08s; } .rise-2 { animation-delay: .16s; } .rise-3 { animation-delay: .24s; }
 
 [data-debug-wrapper="true"] { display: contents !important; }
+
+/* Sonner toasts: keep error text readable in the Ridge Road red palette */
+[data-sonner-toaster] [data-sonner-toast][data-type="error"] {
+  --normal-bg: #fff4f2 !important;
+  --normal-text: #7a0c12 !important;
+  --normal-border: #b3161d !important;
+  background: #fff4f2 !important;
+  color: #7a0c12 !important;
+  border: 1px solid rgba(179, 22, 29, 0.55) !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-type="error"] [data-description] {
+  color: #6e2a25 !important;
+}
+[data-sonner-toaster] [data-sonner-toast][data-type="success"] {
+  --normal-bg: #f2f7ee !important;
+  --normal-text: #1f4d2a !important;
+  --normal-border: #3b6e44 !important;
+  background: #f2f7ee !important;
+  color: #1f4d2a !important;
+  border: 1px solid rgba(59, 110, 68, 0.5) !important;
+}
+
+/* Mobile drawers cover the page; hide the covered page so nothing shows through */
+@media (max-width: 1023px) {
+  .site-head--menu-open,
+  body.site-menu-open .site-head,
+  body.site-menu-open main,
+  body.site-menu-open .site-bottom-nav,
+  body.site-menu-open footer,
+  .admin-shell.is-menu-open {
+    visibility: hidden;
+  }
+  body.site-menu-open .site-tools,
+  body.admin-menu-open .site-tools,
+  body.admin-menu-open .site-bottom-nav { visibility: hidden; }
+  body.notif-sheet-open .site-head,
+  body.notif-sheet-open .admin-shell,
+  body.notif-sheet-open .site-bottom-nav,
+  body.notif-sheet-open .site-tools,
+  body.notif-sheet-open main,
+  body.notif-sheet-open footer { visibility: hidden; }
+}

@@ -2,7 +2,7 @@ import { LiveSlots } from "@/components/LiveSlots";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { IndianRupee, Loader2, Plus, Search, Ticket, Trash2, Truck, User, Users, UsersRound, UtensilsCrossed } from "lucide-react";
+import { Ban, IndianRupee, Loader2, Plus, Search, Ticket, Trash2, Truck, User, Users, UsersRound, UtensilsCrossed } from "lucide-react";
 import { api, errMsg, hasRole, inr } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Empty, Field, PageHeader, Spinner } from "@/components/common";
@@ -173,6 +173,69 @@ export default function Register() {
   if (!events.length) return <div className="mx-auto max-w-3xl px-4 py-12"><Empty title="Registration is not open right now" text="Check back soon – the NERM team will open registration for the next edition here." /></div>;
   if (!ev) return <Spinner />;
 
+  const eventYear = Number(ev.edition_year || ev.year || String(ev.start_date || "").slice(0, 4)) || new Date().getFullYear();
+  const banYears = (user.ban_years || []).map(Number);
+  const bannedForEvent = banYears.includes(eventYear);
+  const missing = user.profile_missing || [];
+  const subline = `${ev.venue || "Venue TBA"} · Slots are held for ${ev.hold_hours || 48} hours once your payment window opens.`;
+  const eventPicker = events.length > 1 && (
+    <Select value={ev.id} onValueChange={(v) => api.get(`/events/${v}`).then((r) => setEv(r.data))}>
+      <SelectTrigger className="w-64" data-testid="register-event-select"><SelectValue /></SelectTrigger>
+      <SelectContent>{events.map((e) => <SelectItem key={e.id} value={e.id}>{e.title}</SelectItem>)}</SelectContent>
+    </Select>
+  );
+
+  if (bannedForEvent) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+        <PageHeader title={`Register · ${ev.title}`} sub={subline}>{eventPicker}</PageHeader>
+        <section className="rounded-2xl border border-destructive/30 bg-card p-6 sm:p-8" data-testid="register-banned">
+          <div className="flex items-start gap-4">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-destructive/10 text-destructive"><Ban className="h-6 w-6" /></span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-destructive">Registration blocked</p>
+              <h2 className="mt-1 font-display text-2xl font-bold">You are banned for NERM {eventYear}</h2>
+              <p className="mt-2 text-muted-foreground">Your account cannot register for this edition. {user.ban_reason ? <>Reason: <b className="text-foreground">{user.ban_reason}</b>.</> : "Contact your club moderator or the NERM team for reinstatement."}</p>
+              <p className="mt-3 text-sm text-muted-foreground">Banned year(s): <span className="font-medium text-foreground">{banYears.join(", ")}</span></p>
+              <p className="mt-4 text-sm text-muted-foreground">Once your ban is reinstated, this page will unlock automatically.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+  if (missing.length > 0) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+        <PageHeader title={`Register · ${ev.title}`} sub={subline}>{eventPicker}</PageHeader>
+        <section className="rounded-2xl border border-[var(--mustard)]/50 bg-card p-6 sm:p-8" data-testid="register-profile-gate">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Profile setup required</p>
+          <h2 className="mt-1 font-display text-2xl font-bold">Complete your profile before registering</h2>
+          <p className="mt-2 text-muted-foreground">These details are still missing: <b className="text-foreground">{missing.join(", ")}</b>.</p>
+          <Button className="mt-5" onClick={() => nav("/profile?edit=1")} data-testid="register-complete-profile">Complete profile setup</Button>
+        </section>
+      </div>
+    );
+  }
+  if (user.club_status !== "verified") {
+    const clubMessage = user.club_status === "pending"
+      ? "Your club join request is waiting for moderator approval. You can register once a club moderator approves you."
+      : user.club_status === "rejected"
+        ? "Your last club join request was rejected. Join a club again and wait for moderator approval."
+        : "You need to join a club and get approved by its moderator before you can register.";
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+        <PageHeader title={`Register · ${ev.title}`} sub={subline}>{eventPicker}</PageHeader>
+        <section className="rounded-2xl border border-[var(--mustard)]/50 bg-card p-6 sm:p-8" data-testid="register-club-gate">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Club membership required</p>
+          <h2 className="mt-1 font-display text-2xl font-bold">{user.club_status === "pending" ? "Waiting for your club moderator" : "Join a club first"}</h2>
+          <p className="mt-2 text-muted-foreground">{clubMessage}</p>
+          <Button className="mt-5" onClick={() => nav("/clubs")} data-testid="register-join-club">{user.club_status === "pending" ? "View clubs" : "Join a club"}</Button>
+        </section>
+      </div>
+    );
+  }
+
   const pkgById = Object.fromEntries(ev.packages.map((p) => [p.id, p]));
   const total = riders.reduce((s, r) => s + Number(pkgById[r.package_id]?.price || 0), 0);
   const setPkg = (i) => (v) => setRiders(riders.map((r, j) => (j === i ? { ...r, package_id: v } : r)));
@@ -192,25 +255,10 @@ export default function Register() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <PageHeader title={`Register · ${ev.title}`} sub={`${ev.venue || "Venue TBA"} · Slots are held for ${ev.hold_hours || 48} hours once your payment window opens.`}>
-        {events.length > 1 && (
-          <Select value={ev.id} onValueChange={(v) => api.get(`/events/${v}`).then((r) => setEv(r.data))}>
-            <SelectTrigger className="w-64" data-testid="register-event-select"><SelectValue /></SelectTrigger>
-            <SelectContent>{events.map((e) => <SelectItem key={e.id} value={e.id}>{e.title}</SelectItem>)}</SelectContent>
-          </Select>
-        )}
+        {eventPicker}
       </PageHeader>
       <FeeBreakdown site={site} />
       <div className="mb-6"><LiveSlots eventId={ev.id} /></div>
-      {user.club_status !== "verified" && (
-        <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-club-warning">
-          {user.club_status === "pending" ? "Your club join request is waiting for moderator approval. Until then you register as a Solo rider (approved by the NERM team and the host club)." : <>You'll register as a <b>Solo rider</b> (approved by the NERM super admin and the host club) or <b>International rider</b> (approved by your country coordinator, set your country in your profile). To use the <b>Club</b> category, <button type="button" onClick={() => nav("/clubs")} className="font-semibold underline">join your club first</button>.</>}
-        </div>
-      )}
-      {user.profile_missing?.length > 0 && (
-        <div className="mb-6 rounded-lg border border-[#f5e1a4] bg-[#fffbeb] p-4 text-sm text-[#854d0e]" data-testid="register-profile-warning">
-          Your profile is incomplete ({user.profile_missing.join(", ")}). <button type="button" onClick={() => nav("/profile?edit=1")} className="font-semibold underline">Complete it first</button>.
-        </div>
-      )}
       <div className="grid gap-2 sm:grid-cols-3">
         {modes.map(([k, label, Icon]) => (
           <button key={k} onClick={() => setMode(k)} data-testid={`booking-mode-${k}`}

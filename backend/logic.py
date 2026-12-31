@@ -19,6 +19,53 @@ def profile_missing(u: dict) -> list[str]:
     return missing
 
 
+def event_year(event: dict) -> int:
+    for key in ("edition_year", "year"):
+        try:
+            if event.get(key):
+                return int(event[key])
+        except (TypeError, ValueError):
+            pass
+    for key in ("start_date", "end_date"):
+        value = str(event.get(key) or "")
+        if len(value) >= 4 and value[:4].isdigit():
+            return int(value[:4])
+    return now().year
+
+
+def user_ban_years(user: dict) -> list[int]:
+    years = []
+    for value in user.get("ban_years") or []:
+        try:
+            years.append(int(value))
+        except (TypeError, ValueError):
+            continue
+    return sorted(set(years))
+
+
+def is_banned_for_year(user: dict, year: int) -> bool:
+    return int(year) in user_ban_years(user)
+
+
+def registration_eligibility(user: dict, event: dict) -> tuple[str | None, str | None]:
+    year = event_year(event)
+    if is_banned_for_year(user, year):
+        reason = (user.get("ban_reason") or "").strip()
+        extra = f" Reason: {reason}." if reason else ""
+        years = ", ".join(str(y) for y in user_ban_years(user))
+        return "banned", f"is banned from registering for NERM {year} (banned for {years}).{extra}"
+    missing = profile_missing(user)
+    if missing:
+        return "profile", f"must complete their profile first: {', '.join(missing)}"
+    if user.get("club_status") != "verified" or not user.get("club_id"):
+        if user.get("club_status") == "pending":
+            return "club", "is waiting for their club moderator to approve their membership"
+        if user.get("club_status") == "rejected":
+            return "club", "must join a club again (the last club request was rejected) and get moderator approval"
+        return "club", "must join a club and get moderator approval before registering"
+    return None, None
+
+
 def rand_code(n=6):
     return "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(n))
 

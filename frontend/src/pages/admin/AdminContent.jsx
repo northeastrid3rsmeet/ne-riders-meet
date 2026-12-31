@@ -49,7 +49,7 @@ const SITE = [["site_name", "Site name"], ["tagline", "Tagline"], ["announcement
   ["seo_keywords", "SEO keywords (comma separated)"], ["seo_description", "SEO description (search results & link previews)", "textarea"],
   ["help_title", "Help page title"], ["help_subtitle", "Help page subtitle"]];
 
-function UrlUpload({ label, value, onChange, testId }) {
+function UrlUpload({ label, value, onChange, testId, preview, onClear, clearTestId }) {
   const pick = async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
@@ -57,9 +57,10 @@ function UrlUpload({ label, value, onChange, testId }) {
   };
   return (
     <Field label={label}>
-      <div className="flex items-center gap-3">
-        {value && <img src={value} alt="" className="h-14 w-auto rounded border bg-white object-contain" />}
+      <div className="flex flex-wrap items-center gap-3">
+        {value ? <img src={value} alt="" className="h-14 w-auto rounded border bg-white object-contain" /> : preview ? <img src={preview} alt="" className="h-14 w-auto rounded border bg-white object-contain opacity-70" /> : null}
         <label className="cursor-pointer rounded-md border border-dashed px-3 py-2 text-sm hover:bg-secondary" data-testid={testId}>Upload<input type="file" accept="image/*" className="hidden" onChange={pick} /></label>
+        {value && onClear ? <button type="button" className="rounded-md border px-3 py-2 text-sm hover:bg-secondary" onClick={() => onChange("")} data-testid={clearTestId}>Use default</button> : null}
       </div>
     </Field>
   );
@@ -285,6 +286,16 @@ function SiteSettings() {
       <div className="grid gap-4 sm:grid-cols-2">
         <UrlUpload label="Logo" value={f.logo_url} onChange={(v) => setF({ ...f, logo_url: v })} testId="logo-upload" />
         <UrlUpload label="About section image (home page)" value={f.about_image_path} onChange={(v) => setF({ ...f, about_image_path: v })} testId="about-image-upload" />
+      </div>
+      <div className="grid gap-4 rounded-lg border p-4" data-testid="showroom-images-box">
+        <p className="font-semibold">Home page slides &mdash; images</p>
+        <p className="text-xs text-muted-foreground">Replace the picture shown on each slide of the home page showroom. Upload an image and save; leave it empty (or press &ldquo;Use default&rdquo;) to keep the built-in photo.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <UrlUpload label="The Meet" value={f.showroom_meet_image} preview={f.hero_image_url || "/hero.jpg"} onChange={(v) => setF({ ...f, showroom_meet_image: v })} testId="showroom-meet-upload" clearTestId="showroom-meet-clear" onClear={() => {}} />
+          <UrlUpload label="The Ride (the road is the host)" value={f.showroom_ride_image} preview="/hero2.jpg" onChange={(v) => setF({ ...f, showroom_ride_image: v })} testId="showroom-ride-upload" clearTestId="showroom-ride-clear" onClear={() => {}} />
+          <UrlUpload label="The Pack" value={f.showroom_pack_image} preview="/gallery/8b7892f68fb54e9cbdfec6f17fda0d02.jpg" onChange={(v) => setF({ ...f, showroom_pack_image: v })} testId="showroom-pack-upload" clearTestId="showroom-pack-clear" onClear={() => {}} />
+          <UrlUpload label="The Pass" value={f.showroom_pass_image} preview="/gallery/13397fd9811f4fff9c35ada123c21a78.jpg" onChange={(v) => setF({ ...f, showroom_pass_image: v })} testId="showroom-pass-upload" clearTestId="showroom-pass-clear" onClear={() => {}} />
+        </div>
       </div>
       <IdentityBrandsEditor value={f.identity_brands} onChange={(v) => setF({ ...f, identity_brands: v })} />
       <VideoSettings f={f} setF={setF} />
@@ -524,7 +535,7 @@ export default function AdminContent() {
     <div>
       <PageHeader title="Site content & help" sub="Edit the home page, contact details, logo, gallery, sponsor enquiries, help guides and FAQs." />
       <Tabs defaultValue="site">
-        <TabsList><TabsTrigger value="site" data-testid="content-tab-site">Site content</TabsTrigger><TabsTrigger value="help" data-testid="content-tab-help">Help & FAQs</TabsTrigger><TabsTrigger value="gallery" data-testid="content-tab-gallery">Gallery</TabsTrigger><TabsTrigger value="sponsors" data-testid="content-tab-sponsors">Sponsor leads</TabsTrigger></TabsList>
+        <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 sm:inline-flex sm:h-9 sm:w-auto sm:flex-nowrap"><TabsTrigger value="site" data-testid="content-tab-site">Site content</TabsTrigger><TabsTrigger value="help" data-testid="content-tab-help">Help & FAQs</TabsTrigger><TabsTrigger value="gallery" data-testid="content-tab-gallery">Gallery</TabsTrigger><TabsTrigger value="sponsors" data-testid="content-tab-sponsors">Sponsor leads</TabsTrigger></TabsList>
         <div className="mt-4 rounded-lg border bg-card p-4 sm:p-6">
           <TabsContent value="site" className="mt-0"><SiteSettings /></TabsContent>
           <TabsContent value="help" className="mt-0"><HelpCms /></TabsContent>

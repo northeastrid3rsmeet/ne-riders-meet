@@ -2,9 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { API, api, errMsg } from "@/lib/api";
+import { API, api, errMsg, publicFile } from "@/lib/api";
 
 const HILIK_IMG = `${process.env.PUBLIC_URL || ""}/hilik-chat.png`;
+const DEFAULT_CHAT = {
+  title: "Chat with Hilik",
+  image: HILIK_IMG,
+  greeting: "Hey! I'm Hilik from the NERM team. Ask us anything about registration, clubs, rides or payments.",
+};
 const STAFF_ROLES = ["registration_admin", "state_spoc", "club_moderator", "coordinator", "live_chat_support"];
 
 function computeUnread(thread, isStaff) {
@@ -83,7 +88,7 @@ function StatusDot({ status }) {
   );
 }
 
-function ChatWidget({ user }) {
+function ChatWidget({ user, chat = DEFAULT_CHAT }) {
   const [open, setOpen] = useState(false);
   const [streamReady, setStreamReady] = useState(false);
   const [initializing, setInitializing] = useState(true);
@@ -424,7 +429,7 @@ function ChatWidget({ user }) {
   const unreadCount = threads.reduce((total, t) => total + (t.id === activeThreadId && open ? 0 : Number(t.unread || 0)), 0);
   const headerTitle = isStaff
     ? (activeThread ? (activeThread.user_name || "Rider") : "Live chat inbox")
-    : "Hilik · Live chat";
+    : chat.title;
   const headerSubtitle = isStaff
     ? (activeThread ? (activeThread.user_rider_code || activeThread.user_email || "Rider conversation") : "Event moderator conversations")
     : "NERM event team";
@@ -435,13 +440,13 @@ function ChatWidget({ user }) {
         <button
           type="button"
           onClick={openPanel}
-          className="group fixed bottom-24 left-3 z-50 w-[92px] transition-transform duration-200 hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:left-4 sm:w-[112px] lg:bottom-6 lg:left-6"
-          aria-label="Open live chat with Hilik"
-          title="Live chat with Hilik"
+          className="site-fab site-fab--chat group fixed bottom-24 left-3 z-50 w-[92px] transition-transform duration-200 hover:-translate-y-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:left-4 sm:w-[112px] lg:bottom-6 lg:left-6"
+          aria-label={chat.title}
+          title={chat.title}
           data-testid="live-chat-launcher"
         >
           <span className="relative block drop-shadow-[0_8px_10px_rgba(58,35,18,0.28)]">
-            <img src={HILIK_IMG} alt="Hilik, the NERM 2027 mascot, saying Chat with me" className="h-auto w-full select-none" draggable="false" />
+            <img src={chat.image} alt={chat.title} className="h-auto w-full select-none" draggable="false" />
             {unreadCount > 0 && (
               <span className="absolute -right-1 top-0 flex h-6 min-w-6 items-center justify-center rounded-full bg-[#b91c1c] px-1.5 text-xs font-bold text-white ring-2 ring-background" data-testid="live-chat-unread">
                 {unreadCount}
@@ -463,7 +468,7 @@ function ChatWidget({ user }) {
                 <ArrowLeft className="h-5 w-5" />
               </button>
             ) : (
-              <img src={HILIK_IMG} alt="" className="h-10 w-14 shrink-0 object-contain" draggable="false" />
+              <img src={chat.image} alt="" className="h-10 w-14 shrink-0 object-contain" draggable="false" />
             )}
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-base font-bold leading-tight">{headerTitle}</p>
@@ -481,7 +486,7 @@ function ChatWidget({ user }) {
                 <p className="p-6 text-center text-sm text-muted-foreground">Loading conversations…</p>
               ) : threads.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                  <img src={HILIK_IMG} alt="Hilik, the NERM event team mascot" className="w-48 max-w-full" draggable="false" />
+                  <img src={chat.image} alt="Hilik, the NERM event team mascot" className="w-48 max-w-full" draggable="false" />
                   <p className="font-display text-lg font-bold text-[var(--chocolate)]">No rider conversations yet</p>
                   <p className="text-sm text-muted-foreground">New questions from logged-in riders will appear here in real time.</p>
                 </div>
@@ -514,8 +519,8 @@ function ChatWidget({ user }) {
               <div className="flex-1 space-y-3 overflow-y-auto bg-[#fbf7f1] px-3 py-4" data-testid="live-chat-messages">
                 {!isStaff && messages.length === 0 && !loadingThread && (
                   <div className="mx-auto flex max-w-xs flex-col items-center gap-2 rounded-2xl border bg-white/80 p-4 text-center shadow-sm">
-                    <img src={HILIK_IMG} alt="Hilik, the NERM 2027 mascot, saying Chat with me" className="w-44 max-w-full" draggable="false" />
-                    <p className="text-sm text-muted-foreground">Hey! I&apos;m Hilik from the NERM team. Ask us anything about registration, clubs, rides or payments.</p>
+                    <img src={chat.image} alt={chat.title} className="w-44 max-w-full" draggable="false" />
+                    <p className="text-sm text-muted-foreground">{chat.greeting}</p>
                   </div>
                 )}
                 {loadingThread && <p className="py-6 text-center text-sm text-muted-foreground">Loading messages…</p>}
@@ -575,9 +580,22 @@ function ChatWidget({ user }) {
   );
 }
 
+function chatConfig(settings) {
+  const s = settings || {};
+  const rawImage = String(s.live_chat_image || "").trim();
+  const image = !rawImage ? HILIK_IMG : (/^(https?:\/\/|\/)/.test(rawImage) ? rawImage : publicFile(rawImage));
+  return {
+    title: String(s.live_chat_title || "").trim() || DEFAULT_CHAT.title,
+    image,
+    greeting: String(s.live_chat_greeting || "").trim() || DEFAULT_CHAT.greeting,
+  };
+}
+
 export default function LiveChat() {
-  const { user } = useAuth();
+  const { user, site } = useAuth();
   if (!user) return null;
+  const settings = site?.settings || {};
+  if (settings.live_chat_enabled === false) return null;
   const canModerate = !!user && (user.roles?.includes("super_admin") || STAFF_ROLES.some((role) => user.roles?.includes(role)));
-  return <ChatWidget key={`${user.id}:${canModerate ? "staff" : "rider"}`} user={user} />;
+  return <ChatWidget key={`${user.id}:${canModerate ? "staff" : "rider"}`} user={user} chat={chatConfig(settings)} />;
 }

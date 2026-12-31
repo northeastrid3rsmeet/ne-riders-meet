@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell as BellIcon, Bike, Building2, CalendarDays, Facebook, Handshake, HelpCircle, Home, IdCard, Images, Instagram, LayoutDashboard, LifeBuoy, LogIn, LogOut, Mail, MapPin, Menu, MessageCircle, Phone, Radar, Route, ScanLine, ShoppingBag, Ticket, User, UserPlus, Users, Youtube } from "lucide-react";
+import { Bike, CalendarDays, Facebook, Handshake, HelpCircle, Home, IdCard, Images, Instagram, LayoutDashboard, LifeBuoy, LogIn, LogOut, Mail, MapPin, Menu, MessageCircle, Phone, PlusCircle, Radar, Route, ScanLine, ShoppingBag, Ticket, User, UserPlus, Users, Youtube } from "lucide-react";
+import "./site-nav-editorial.css";
 import { MySos, SosFab } from "@/components/RiderTools";
 import LiveChat from "@/components/LiveChat";
 import { useAuth } from "@/context/AuthContext";
+import NotificationBell from "@/components/NotificationBell";
 import { Avatar, Logo } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { api, fmtDate, hasRole, publicFile } from "@/lib/api";
+import { api, fmtDate, hasRole, isStaff, publicFile } from "@/lib/api";
 
 const ROUTES = {
   home: "/",
@@ -39,43 +42,20 @@ const links = (user) => [
   { to: ROUTES.register, label: "Register", icon: Bike },
   { to: ROUTES.store, label: "Store", icon: ShoppingBag },
   { to: ROUTES.clubs, label: "Clubs", icon: Users },
+  { to: ROUTES.registerClub, label: "Register your club", icon: PlusCircle },
   { to: ROUTES.rides, label: "Rides", icon: Route },
   { to: ROUTES.gallery, label: "Gallery", icon: Images },
   { to: ROUTES.sponsors, label: "Sponsors", icon: Handshake },
   { to: ROUTES.help, label: "Help", icon: HelpCircle },
-  ...(user ? [{ to: ROUTES.profile, label: "My NERM", icon: Ticket }] : []),
-  ...(user?.roles?.some((r) => r !== "live_chat_support") ? [{ to: ROUTES.admin, label: "Admin", icon: LayoutDashboard }] : []),
+  ...(user ? [{ to: ROUTES.profile, label: "Profile", icon: User }] : []),
+  ...(isStaff(user) ? [{ to: ROUTES.admin, label: "Admin", icon: LayoutDashboard }] : []),
 ];
 
-const navCls = ({ isActive }) =>
-  `flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium transition-colors xl:gap-2 xl:px-2.5 ${isActive ? "bg-accent text-accent-foreground" : "text-foreground/80 hover:bg-secondary"}`;
-
-function Bell() {
-  const nav = useNavigate();
-  const [items, setItems] = useState([]);
-  useEffect(() => {
-    const load = () => api.get("/me/notifications").then((r) => setItems(r.data)).catch(() => {});
-    load();
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
-  }, []);
-  const unread = items.filter((n) => !n.read).length;
-  const sos = items.some((n) => !n.read && n.kind === "sos");
-  return (
-    <DropdownMenu onOpenChange={(o) => { if (o && unread) { api.post("/me/notifications/read"); setItems(items.map((n) => ({ ...n, read: true }))); } }}>
-      <DropdownMenuTrigger className="relative rounded-md p-2 hover:bg-secondary" aria-label="Notifications" data-testid="notifications-bell">
-        <BellIcon className={`h-5 w-5 ${sos ? "text-[#b91c1c]" : ""}`} />{unread > 0 && <span className={`absolute right-1 top-1 h-2 w-2 rounded-full ${sos ? "animate-ping bg-[#b91c1c]" : "bg-primary"}`} data-testid="notifications-unread" />}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80">
-        <DropdownMenuLabel>Notifications</DropdownMenuLabel>
-        {!items.length && <p className="px-2 py-3 text-sm text-muted-foreground">Nothing yet</p>}
-        {items.slice(0, 10).map((n) => (
-          <p key={n.id} onClick={() => n.link && nav(n.link)} className={`border-t px-2 py-2 text-sm ${n.kind === "sos" ? "cursor-pointer font-medium text-[#b91c1c]" : ""}`} data-testid={`notification-${n.id}`}>{n.text}</p>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+const activeNavCls = (here, l) => {
+  const base = l.to.split("?")[0];
+  const active = l.end ? here === base : here === l.to || here === base || here.startsWith(base + "/");
+  return `site-nav__link${active ? " is-active" : ""}`;
+};
 
 function UserMenu({ user, signOut }) {
   const nav = useNavigate();
@@ -84,7 +64,7 @@ function UserMenu({ user, signOut }) {
       <DropdownMenuTrigger className="rounded-full ring-offset-2 focus:outline-none focus:ring-2 focus:ring-primary" data-testid="user-menu-trigger">
         <Avatar path={user.photo_path} name={user.name} className="h-9 w-9 text-sm" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="site-dropdown w-56">
         <DropdownMenuLabel>
           <p className="truncate">{user.name}</p>
           <p className="text-xs font-normal text-muted-foreground">{user.rider_code}</p>
@@ -112,34 +92,57 @@ function UserMenu({ user, signOut }) {
 
 export function TopNav() {
   const { user, signOut } = useAuth();
+  const { pathname } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (menuOpen) toast.dismiss();
+    document.body.classList.toggle("site-menu-open", menuOpen);
+    return () => document.body.classList.remove("site-menu-open");
+  }, [menuOpen]);
   return (
-    <header className="relative z-40 shrink-0 border-b bg-white">
+    <header className={`site-head relative z-40 shrink-0 border-b${menuOpen ? " site-head--menu-open" : ""}`} data-home={pathname === ROUTES.home ? "true" : undefined}>
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:h-16 lg:px-8">
-        <Link to={ROUTES.home} className="flex items-center gap-2" data-testid="nav-logo"><Logo className="h-10" /></Link>
-        <nav className="ml-2 hidden items-center gap-0.5 xl:ml-4 xl:flex" aria-label="Main navigation" data-testid="desktop-nav">
+        <Link to={ROUTES.home} className="flex shrink-0 items-center gap-2" data-testid="nav-logo"><Logo className="h-10" /></Link>
+        <nav className="site-nav ml-2 hidden items-center lg:flex xl:ml-4" aria-label="Main navigation" data-testid="desktop-nav">
           {links(user).map((l) => (
-            <NavLink key={l.to} to={l.to} end={l.end} className={navCls}><l.icon className="h-4 w-4 text-primary" aria-hidden="true" />{l.label}</NavLink>
+            <NavLink key={l.to} to={l.to} end={l.end} className={activeNavCls(pathname, l)} data-testid={l.to === ROUTES.registerClub ? "nav-register-club" : undefined}><l.icon className="h-4 w-4" aria-hidden="true" />{l.label}</NavLink>
           ))}
-          <NavLink to={ROUTES.registerClub} className={navCls}><Building2 className="h-4 w-4 text-primary" aria-hidden="true" />Register club</NavLink>
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          {user ? <><Bell /><UserMenu user={user} signOut={signOut} /></> : (
+          {user ? <><NotificationBell /><UserMenu user={user} signOut={signOut} /></> : (
             <>
-              <Button asChild variant="ghost" size="sm" data-testid="nav-login"><Link to={ROUTES.login}><LogIn className="mr-1.5 h-4 w-4" aria-hidden="true" />Log in</Link></Button>
-              <Button asChild size="sm" data-testid="nav-signup"><Link to={ROUTES.signup}><UserPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Join</Link></Button>
+              <Button asChild variant="ghost" size="sm" className="site-head__login" data-testid="nav-login"><Link to={ROUTES.login}><LogIn className="mr-1.5 h-4 w-4" aria-hidden="true" />Log in</Link></Button>
+              <Button asChild size="sm" className="site-head__join" data-testid="nav-signup"><Link to={ROUTES.signup}><UserPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Join</Link></Button>
             </>
           )}
-          <Sheet>
-            <SheetTrigger className="rounded-xl border p-2" aria-label="Menu" data-testid="mobile-menu-trigger"><Menu className="h-5 w-5" /></SheetTrigger>
-            <SheetContent side="right" className="w-72">
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger className="site-menu-btn" aria-label="Menu" data-testid="mobile-menu-trigger"><Menu className="h-5 w-5" /></SheetTrigger>
+            <SheetContent side="right" className="site-drawer w-[20rem] max-w-[88vw]">
               <SheetTitle className="sr-only">Menu</SheetTitle>
-              <div className="mb-6"><Logo className="h-14" /></div>
-              <nav className="flex flex-col gap-1">
+              <div className="site-drawer__head">
+                <Logo className="h-10" />
+                <div>
+                  <p className="site-drawer__eyebrow">NERM · Index</p>
+                  <p className="site-drawer__title">Menu</p>
+                </div>
+              </div>
+              <nav className="site-drawer__list" aria-label="Menu navigation">
                 {links(user).map((l) => (
-                  <SheetClose asChild key={l.to}><NavLink to={l.to} end={l.end} className={navCls}><l.icon className="h-4 w-4 text-primary" />{l.label}</NavLink></SheetClose>
+                  <SheetClose asChild key={l.to}><NavLink to={l.to} end={l.end} className={activeNavCls(pathname, l)} data-testid={l.to === ROUTES.registerClub ? "menu-register-club" : undefined}><l.icon className="h-4 w-4" />{l.label}</NavLink></SheetClose>
                 ))}
-                <SheetClose asChild><NavLink to={ROUTES.registerClub} className={navCls} data-testid="menu-register-club"><Users className="h-4 w-4 text-primary" />Register your club</NavLink></SheetClose>
               </nav>
+              <div className="site-drawer__actions">
+                {user ? (
+                  <SheetClose asChild>
+                    <button type="button" onClick={() => { signOut(); }} className="site-drawer__logout" data-testid="menu-logout"><LogOut className="h-4 w-4" />Log out</button>
+                  </SheetClose>
+                ) : (
+                  <>
+                    <SheetClose asChild><NavLink to={ROUTES.login} className={activeNavCls(pathname, { to: ROUTES.login })} data-testid="menu-login"><LogIn className="h-4 w-4" />Log in</NavLink></SheetClose>
+                    <SheetClose asChild><NavLink to={ROUTES.signup} className={activeNavCls(pathname, { to: ROUTES.signup })} data-testid="menu-join"><UserPlus className="h-4 w-4" />Join</NavLink></SheetClose>
+                  </>
+                )}
+              </div>
             </SheetContent>
           </Sheet>
         </div>
@@ -158,16 +161,16 @@ const TABS = [
 
 function BottomNav() {
   return (
-    <nav className="relative z-40 shrink-0 border-t bg-card lg:hidden" data-testid="bottom-nav">
+    <nav className="site-bottom-nav relative z-40 shrink-0 border-t lg:hidden" data-testid="bottom-nav">
       <div className="mx-auto grid h-16 max-w-3xl grid-cols-5 items-end pb-2">
         {TABS.map((t) => t.center ? (
           <NavLink key={t.to} to={t.to} className="flex flex-col items-center" data-testid="tab-nerm">
-            <span className="-mt-1 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg ring-4 ring-card transition-transform hover:-translate-y-0.5"><t.icon className="h-5 w-5" /></span>
-            <span className="mt-0.5 text-[11px] font-semibold">{t.label}</span>
+            <span className="-mt-1 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#b3161d] text-[#fffbf4] shadow-lg ring-4 ring-[#f7f0e5] transition-transform hover:-translate-y-0.5"><t.icon className="h-5 w-5" /></span>
+            <span className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-[#8c0f15]">{t.label}</span>
           </NavLink>
         ) : (
           <NavLink key={t.to} to={t.to} end={t.end} data-testid={`tab-${t.label.toLowerCase()}`}
-            className={({ isActive }) => `flex flex-col items-center gap-0.5 text-[11px] font-medium transition-colors ${isActive ? "text-primary" : "text-muted-foreground"}`}>
+            className={({ isActive }) => `flex flex-col items-center gap-0.5 text-[10px] font-bold uppercase tracking-[0.1em] transition-colors ${isActive ? "site-bottom-nav__active text-[#8c0f15]" : "text-[#6e2a25]"}`}>
             <t.icon className="h-5 w-5" />{t.label}
           </NavLink>
         ))}
@@ -186,11 +189,15 @@ export function Footer() {
   return (
     <footer className="mt-12" data-testid="site-footer">
       {ev && <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="relative -mb-10 flex flex-col items-start gap-4 overflow-hidden rounded-2xl bg-primary p-6 text-primary-foreground shadow-xl sm:flex-row sm:items-center" data-testid="footer-cta">
-          {ev.host_logo_path && <img src={publicFile(ev.host_logo_path)} alt="" className="h-14 w-14 rounded-full bg-white object-contain p-1" />}
-          <div className="flex-1"><p className="font-display text-2xl font-bold leading-tight">{s.footer_cta_title || `Ride into ${ev.title}`}</p>
-            <p className="text-sm opacity-90">{s.footer_cta_subtitle || [ev.venue, ev.start_date && fmtDate(ev.start_date), ev.host_club && `Hosted by ${ev.host_club}`].filter(Boolean).join(" · ")}</p></div>
-          {s.register_buttons_open !== false && <Link to={ROUTES.register} className="inline-flex items-center rounded-full bg-[var(--terracotta)] px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-black/30 transition-transform hover:scale-105 hover:bg-[#9d4526]" data-testid="footer-register"><Ticket className="mr-2 h-4 w-4" aria-hidden="true" />{s.footer_cta_button || "Register now"}</Link>}
+        <div className="relative -mb-10 flex flex-col items-start gap-4 overflow-hidden rounded-[18px] border border-[rgba(244,231,211,0.18)] bg-[#5a0d10] p-6 text-[#f4e7d3] shadow-[0_30px_60px_-35px_rgba(90,13,16,0.8)] sm:flex-row sm:items-center" data-testid="footer-cta">
+          <span className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-[#b3161d]" aria-hidden="true" />
+          {ev.host_logo_path && <img src={publicFile(ev.host_logo_path)} alt="" className="h-14 w-14 rounded-full bg-[#f7f0e5] object-contain p-1" />}
+          <div className="flex-1">
+            <p className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.24em] text-[#e0a526]">North East Riders Meet</p>
+            <p className="font-serif-editorial text-[1.85rem] leading-tight text-[#f4e7d3]">{s.footer_cta_title || `Ride into ${ev.title}`}</p>
+            <p className="mt-1 text-sm text-[#f4e7d3]/75">{s.footer_cta_subtitle || [ev.venue, ev.start_date && fmtDate(ev.start_date), ev.host_club && `Hosted by ${ev.host_club}`].filter(Boolean).join(" · ")}</p>
+          </div>
+          {s.register_buttons_open !== false && <Link to={ROUTES.register} className="inline-flex items-center rounded-full bg-[#b3161d] px-6 py-3 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#fffbf4] shadow-[0_10px_24px_-12px_rgba(0,0,0,0.7)] transition-all hover:-translate-y-px hover:bg-[#c81a22]" data-testid="footer-register"><Ticket className="mr-2 h-4 w-4" aria-hidden="true" />{s.footer_cta_button || "Register now"}</Link>}
         </div>
       </div>}
       <div className="tribal-band" />
@@ -199,9 +206,9 @@ export function Footer() {
           <div>
             <div className="flex items-center gap-3">
               {s.logo_url && <span className="rounded-lg bg-white p-1"><img src={s.logo_url} alt="" className="h-12 w-auto" /></span>}
-              <p className="font-display text-xl font-bold leading-tight text-[var(--mustard)]">{s.site_name || "North East Riders Meet"}</p>
+              <p className="font-display text-xl font-bold tracking-[0.06em] text-[var(--mustard)]">{s.site_name || "North East Riders Meet"}</p>
             </div>
-            <p className="mt-3 text-sm italic opacity-80">“{s.tagline || "When we meet, we Grow"}”</p>
+            <p className="mt-3 font-serif-editorial text-lg italic text-[#e9c98f]">“{s.tagline || "When we meet, we Grow"}”</p>
             <p className="mt-2 text-xs opacity-70">The annual meet of riding clubs across the eight states of North East India.</p>
             {social.length > 0 && <div className="mt-4 flex gap-2">{social.map(([u, Icon, l]) => (
               <a key={l} href={u} target="_blank" rel="noreferrer" aria-label={l} className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/5 transition-colors hover:bg-[var(--mustard)] hover:text-[var(--chocolate)]" data-testid={`footer-social-${l.toLowerCase()}`}><Icon className="h-4 w-4" /></a>))}</div>}
@@ -240,9 +247,11 @@ export default function SiteLayout() {
         <TopNav />
         <MySos />
         <main className={`mx-auto w-full flex-1 ${pathname.startsWith("/admin") ? "max-w-7xl" : ""}`}><Outlet /></main>
+        <Footer />
+      </div>
+      <div className="site-tools contents">
         <LiveChat />
         <SosFab />
-        <Footer />
       </div>
       <BottomNav />
     </div>
